@@ -81,7 +81,7 @@ func TestFixedPricePreConsumeAndRealtimeRejection(t *testing.T) {
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 		"billing_setting.billing_mode":    `{"fixed-test":"tiered_expr"}`,
 		"billing_setting.billing_expr":    `{"fixed-test":"len <= 32000 ? tier(\"short\", fixed(0.01)) : tier(\"long\", p * 2)"}`,
-		"group_ratio_setting.group_ratio": `{"default":1.5}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
 	}))
 	for _, tc := range []struct {
 		name      string
@@ -103,7 +103,7 @@ func TestFixedPricePreConsumeAndRealtimeRejection(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, 7500, price.QuotaToPreConsume)
+			assert.Equal(t, 5000, price.QuotaToPreConsume)
 			require.NotNil(t, info.TieredBillingSnapshot)
 			assert.Equal(t, billingexpr.BillingUnitRequest, info.TieredBillingSnapshot.EstimatedBillingUnit)
 			require.NotNil(t, info.TieredBillingSnapshot.EstimatedFixedPrice)
@@ -127,7 +127,7 @@ func TestModelPriceHelperTieredInputPreConsumeMultiplier(t *testing.T) {
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 		"billing_setting.billing_mode":    `{"tiered-fallback-model":"tiered_expr"}`,
 		"billing_setting.billing_expr":    `{"tiered-fallback-model":"len <= 1200 ? tier(\"base\", p * 3 + c * 15) : tier(\"long\", p * 30 + c * 150)"}`,
-		"group_ratio_setting.group_ratio": `{"default":1,"free":0}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
 	}))
 
 	cases := []struct {
@@ -144,7 +144,6 @@ func TestModelPriceHelperTieredInputPreConsumeMultiplier(t *testing.T) {
 		{"fraction above one preserves context tier", "default", 1000, 0, 2.5, 3750},
 		{"small input has no token floor", "default", 100, 0, 1, 150},
 		{"zero input", "default", 0, 100, 1, 0},
-		{"free group", "free", 1000, 0, 2.5, 0},
 	}
 
 	for _, tc := range cases {

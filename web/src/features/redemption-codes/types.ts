@@ -24,7 +24,7 @@ import { z } from 'zod'
 
 export const redemptionSchema = z.object({
   id: z.number(),
-  user_id: z.number(),
+  user_id: z.string(),
   name: z.string(),
   key: z.string(),
   status: z.number(), // 1: enabled, 2: disabled, 3: used
@@ -32,7 +32,7 @@ export const redemptionSchema = z.object({
   created_time: z.number(),
   redeemed_time: z.number(),
   expired_time: z.number(), // 0 for never expires
-  used_user_id: z.number(),
+  used_user_id: z.string(),
 })
 
 export type Redemption = z.infer<typeof redemptionSchema>

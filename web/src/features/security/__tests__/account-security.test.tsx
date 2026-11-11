@@ -103,7 +103,7 @@ it('requires verification after username confirmation and cancels without deleti
 it.each(['2fa', 'passkey'])(
   'deletes the account only after %s verification and clears authentication',
   async (method) => {
-    useAuthStore.getState().auth.setUser({ id: 1, username: 'user', role: 1 })
+    useAuthStore.getState().auth.setUser({ id: '1', username: 'user', role: 1 })
     vi.stubGlobal('PublicKeyCredential', class {})
     vi.stubGlobal('navigator', {
       credentials: {
@@ -208,7 +208,7 @@ it.each(['2fa', 'passkey'])(
 it.each(['unmount', 'account change'])(
   'ignores a late deletion response after %s and prevents duplicate requests',
   async (reason) => {
-    useAuthStore.getState().auth.setUser({ id: 1, username: 'user', role: 1 })
+    useAuthStore.getState().auth.setUser({ id: '1', username: 'user', role: 1 })
     vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         success: true,
@@ -259,7 +259,7 @@ it.each(['unmount', 'account change'])(
       act(() =>
         useAuthStore
           .getState()
-          .auth.setUser({ id: 2, username: 'second-user', role: 1 })
+          .auth.setUser({ id: '2', username: 'second-user', role: 1 })
       )
       expect(screen.getByRole('textbox')).toHaveValue('')
     }
@@ -547,7 +547,7 @@ it.each(['unmount', 'account change'])(
   async (reason) => {
     useAuthStore
       .getState()
-      .auth.setUser({ id: 1, username: 'first-user', role: 1 })
+      .auth.setUser({ id: '1', username: 'first-user', role: 1 })
     vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         success: true,
@@ -605,7 +605,7 @@ it.each(['unmount', 'account change'])(
       act(() =>
         useAuthStore
           .getState()
-          .auth.setUser({ id: 2, username: 'second-user', role: 1 })
+          .auth.setUser({ id: '2', username: 'second-user', role: 1 })
       )
       expect(screen.getByLabelText('Current Password')).toHaveValue('')
       expect(screen.getByLabelText('New Password')).toHaveValue('')

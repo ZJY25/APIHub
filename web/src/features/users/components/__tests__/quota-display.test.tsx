@@ -75,7 +75,7 @@ function QuotaTable(props: { remaining: number; used: number }) {
     columns,
     data: [
       {
-        id: 1,
+        id: '1',
         username: 'test',
         display_name: '',
         role: 1,
@@ -145,13 +145,14 @@ it('shows balance above secondary usage text and opens quota details on click', 
   ).toHaveAttribute('data-sortable', 'true')
   expect(screen.getAllByRole('columnheader')).toHaveLength(1)
   const cells = screen.getAllByRole('cell')
-  expect(within(cells[0]).getByText('0.0038')).toBeInTheDocument()
+  expect(within(cells[0]).getAllByText('0.01')).toHaveLength(2)
   expect(cells).toHaveLength(1)
   expect(
     within(cells[0]).queryByText('Available Balance')
   ).not.toBeInTheDocument()
-  expect(within(cells[0]).getByText('0.0022')).toBeInTheDocument()
-  expect(screen.getByText('0.0038').parentElement).toHaveClass('grid-cols-1')
+  expect(screen.getAllByText('0.01')[0].parentElement).toHaveClass(
+    'grid-cols-1'
+  )
   expect(screen.getByText('Used amount').parentElement).toHaveAttribute(
     'data-table-text',
     'secondary'
@@ -159,14 +160,13 @@ it('shows balance above secondary usage text and opens quota details on click', 
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   expect(screen.queryByText('0.006')).not.toBeInTheDocument()
   const trigger = screen.getByRole('button', {
-    name: 'Available Balance 0.0038; Used amount 0.0022',
+    name: 'Available Balance 0.01; Used amount 0.01',
   })
   await userEvent.click(trigger)
   const detail = await screen.findByRole('dialog', { name: 'Quota ($)' })
   expect(within(detail).getByText('Available Balance')).toBeInTheDocument()
   expect(within(detail).getByText('Total Used')).toBeInTheDocument()
-  expect(within(detail).getByText('0.0038')).toBeInTheDocument()
-  expect(within(detail).getByText('0.0022')).toBeInTheDocument()
+  expect(within(detail).getAllByText('0.01')).toHaveLength(2)
   expect(within(detail).queryByRole('progressbar')).not.toBeInTheDocument()
   await userEvent.keyboard('{Escape}')
   await waitFor(() =>
@@ -237,25 +237,22 @@ it('shows the custom symbol only in the column header', () => {
     expect(cell).not.toHaveTextContent('🐱')
   }
   expect(
-    within(screen.getAllByRole('cell')[0]).getByText('0.0038')
-  ).toBeInTheDocument()
-  expect(
-    within(screen.getAllByRole('cell')[0]).getByText('0.0022')
-  ).toBeInTheDocument()
+    within(screen.getAllByRole('cell')[0]).getAllByText('0.01')
+  ).toHaveLength(2)
 })
 
 function UsersPage() {
   return (
     <TooltipProvider>
       <UsersProvider>
-        <UsersTable />
+        <UsersTable search={{}} navigate={() => {}} />
       </UsersProvider>
     </TooltipProvider>
   )
 }
 
-async function renderUsersList(emptyInvitation = false) {
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
+async function renderUsersList() {
+  useAuthStore.getState().auth.setUser({ id: '1', username: 'admin', role: 100 })
   const usersResponse = {
     data: {
       success: true,
@@ -273,22 +270,21 @@ async function renderUsersList(emptyInvitation = false) {
             created_at: Math.floor(Date.now() / 1000) - 86400,
             last_login_at: Math.floor(Date.now() / 1000) - 20,
             group: 'default',
-            aff_count: emptyInvitation ? 0 : 2,
-            aff_history_quota: emptyInvitation ? 0 : 500000,
-            inviter_id: emptyInvitation ? 0 : 42,
           },
         ],
         total: 1,
       },
     },
   }
-  const get = vi
-    .spyOn(api, 'get')
-    .mockImplementation(async (url) =>
-      url === '/api/group/'
-        ? { data: { success: true, data: ['default'] } }
-        : usersResponse
-    )
+  const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
+    if (url === '/api/group/') {
+      return { data: { success: true, data: ['default'] } }
+    }
+    if (url === '/api/organization/') {
+      return { data: { success: true, data: [] } }
+    }
+    return usersResponse
+  })
   const root = createRootRoute()
   const auth = createRoute({ getParentRoute: () => root, id: '_authenticated' })
   const users = createRoute({
@@ -316,11 +312,8 @@ async function renderUsersList(emptyInvitation = false) {
   return get
 }
 
-it('sends balance sorting to the server and keeps invitation details on two lines', async () => {
+it('sends balance sorting to the server', async () => {
   const get = await renderUsersList()
-  expect(
-    screen.getByRole('columnheader', { name: 'User Group' })
-  ).toBeInTheDocument()
   await userEvent.click(
     screen.getByRole('button', { name: 'Available Balance ($)' })
   )
@@ -333,8 +326,6 @@ it('sends balance sorting to the server and keeps invitation details on two line
   expect(
     screen.queryByRole('button', { name: 'Total Used' })
   ).not.toBeInTheDocument()
-  expect(screen.getByText('Inviter ID: 42')).toBeInTheDocument()
-  expect(screen.getByText(/Invited 2 users · Earnings:/)).toBeInTheDocument()
 })
 
 it('shows balance above usage on mobile cards in Chinese', async () => {
@@ -349,15 +340,14 @@ it('shows balance above usage on mobile cards in Chinese', async () => {
     await renderUsersList()
     expect(screen.getByText('可用余额 ($)')).toBeInTheDocument()
     expect(screen.getByText('已用')).toBeInTheDocument()
-    expect(screen.getByText('0.0038')).toBeInTheDocument()
-    expect(screen.getByText('0.0022')).toBeInTheDocument()
+    expect(screen.getAllByText('0.01')).toHaveLength(2)
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     await userEvent.click(
-      screen.getByRole('button', { name: /可用余额 0.0038/ })
+      screen.getByRole('button', { name: /可用余额 0.01/ })
     )
     const detail = await screen.findByRole('dialog', { name: '额度 ($)' })
     expect(within(detail).getByText('累计已用')).toBeInTheDocument()
-    expect(within(detail).getByText('0.0022')).toBeInTheDocument()
+    expect(within(detail).getAllByText('0.01')).toHaveLength(2)
     await userEvent.keyboard('{Escape}')
   } finally {
     await i18n.changeLanguage('en')
@@ -366,7 +356,7 @@ it('shows balance above usage on mobile cards in Chinese', async () => {
 
 it('combines creation and last login into one column with full dates visible directly', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 8, 8, 12))
-  await renderUsersList(true)
+  await renderUsersList()
   expect(screen.getByRole('columnheader', { name: /Time/ })).toBeInTheDocument()
   expect(
     screen.queryByRole('columnheader', { name: /Last Login/ })
@@ -374,7 +364,6 @@ it('combines creation and last login into one column with full dates visible dir
   const row = screen.getByRole('row', {
     name: /long-user-name-for-table-layout/,
   })
-  expect(within(row).getByText('—')).toBeInTheDocument()
   const times = within(row).getAllByRole('time')
   expect(times).toHaveLength(2)
   expect(times[0]).toHaveTextContent(
@@ -386,7 +375,6 @@ it('combines creation and last login into one column with full dates visible dir
   expect(within(row).queryByText('Just now')).not.toBeInTheDocument()
   expect(within(row).getByText('Created')).toBeInTheDocument()
   expect(within(row).getByText('Last Login')).toBeInTheDocument()
-  expect(screen.queryByText('No Inviter')).not.toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'View' }))
   await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Time' }))
   expect(

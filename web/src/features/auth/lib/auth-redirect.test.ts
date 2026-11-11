@@ -61,7 +61,7 @@ describe('authentication redirect validation', () => {
 })
 
 describe('saved authentication language', () => {
-  const user: AuthUser = { id: 1, username: 'user', role: 1 }
+  const user: AuthUser = { id: '1', username: 'user', role: 1 }
 
   test('prefers the explicit user language', () => {
     expect(

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/types"
 
 	"github.com/samber/lo"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -620,6 +622,14 @@ func (channel *Channel) UpdateResponseTime(responseTime int64) {
 }
 
 func (channel *Channel) UpdateBalance(balance float64) {
+	if math.IsNaN(balance) || math.IsInf(balance, 0) {
+		common.SysLog(common.LogText("refused to store non-finite balance: channel_id=%d", channel.Id))
+		return
+	}
+	// Balances are money: keep two decimal places so upstream conversions do
+	// not persist floating-point artifacts such as 52.92191780821918.
+	balance = decimal.NewFromFloat(balance).Round(2).InexactFloat64()
+	channel.Balance = balance
 	err := DB.Model(channel).Select("balance_updated_time", "balance").Updates(Channel{
 		BalanceUpdatedTime: common.GetTimestamp(),
 		Balance:            balance,

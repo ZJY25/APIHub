@@ -27,9 +27,9 @@ import {
   KeyRound,
   ShieldAlert,
   Link2,
-  CreditCard,
+  Building2,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -47,9 +47,10 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import type { AdminUserManageAction } from '@/features/auth/secure-verification'
-import { UserSubscriptionsDialog } from '@/features/subscriptions/components/dialogs/user-subscriptions-dialog'
+import { hasPermission } from '@/lib/admin-permissions'
 import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
+import { useAuthStore } from '@/stores/auth-store'
 
 import { manageUser, resetUserPasskey, resetUserTwoFA } from '../api'
 import {
@@ -61,6 +62,7 @@ import {
 import { getUserActionMessage } from '../lib'
 import type { User } from '../types'
 import { UserBindingDialog } from './dialogs/user-binding-dialog'
+import { UserOrganizationDialog } from './dialogs/user-organization-dialog'
 import { useUsers } from './users-provider'
 
 const MANAGE_ACTION_TITLES: Record<AdminUserManageAction, string> = {
@@ -77,6 +79,11 @@ interface DataTableRowActionsProps {
 export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const { t } = useTranslation()
   const user = row.original
+  const currentUser = useAuthStore((state) => state.auth.user)
+  const canManage =
+    hasPermission(currentUser, 'user', 'manage') ||
+    hasPermission(currentUser, 'user', 'write')
+  const canWrite = hasPermission(currentUser, 'user', 'write')
   const {
     setOpen,
     setCurrentRow,
@@ -87,7 +94,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const [resetPasskeyOpen, setResetPasskeyOpen] = useState(false)
   const [resetTwoFAOpen, setResetTwoFAOpen] = useState(false)
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
-  const [subscriptionsDialogOpen, setSubscriptionsDialogOpen] = useState(false)
+  const [organizationDialogOpen, setOrganizationDialogOpen] = useState(false)
 
   const handleEdit = () => {
     setCurrentRow(user)
@@ -188,52 +195,61 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   const isAdmin = user.role >= USER_ROLE.ADMIN
   const isRoot = user.role === USER_ROLE.ROOT
 
-  if (isUserDeleted(user)) {
+  if (isUserDeleted(user) || (!canManage && !canWrite)) {
     return null
+  }
+
+  let statusMenuItem: ReactNode = null
+  if (canManage && isDisabled) {
+    statusMenuItem = (
+      <DropdownMenuItem onClick={() => handleManage('enable')}>
+        {t('Enable')}
+        <DropdownMenuShortcut>
+          <Power size={16} />
+        </DropdownMenuShortcut>
+      </DropdownMenuItem>
+    )
+  } else if (canManage) {
+    statusMenuItem = (
+      <DropdownMenuItem
+        onClick={() => handleManage('disable')}
+        disabled={isRoot}
+      >
+        {t('Disable')}
+        <DropdownMenuShortcut>
+          <PowerOff size={16} />
+        </DropdownMenuShortcut>
+      </DropdownMenuItem>
+    )
   }
 
   return (
     <div className='-ml-1.5 flex items-center gap-1'>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant='ghost'
-              size='icon-sm'
-              onClick={handleEdit}
-              aria-label={t('Edit')}
-            />
-          }
-        >
-          <Pencil />
-        </TooltipTrigger>
-        <TooltipContent>{t('Edit')}</TooltipContent>
-      </Tooltip>
+      {canManage ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant='ghost'
+                size='icon-sm'
+                onClick={handleEdit}
+                aria-label={t('Edit')}
+              />
+            }
+          >
+            <Pencil />
+          </TooltipTrigger>
+          <TooltipContent>{t('Edit')}</TooltipContent>
+        </Tooltip>
+      ) : null}
 
       <DataTableRowActionMenu
         ariaLabel={t('Open menu')}
         contentClassName='w-48'
       >
-        {isDisabled ? (
-          <DropdownMenuItem onClick={() => handleManage('enable')}>
-            {t('Enable')}
-            <DropdownMenuShortcut>
-              <Power size={16} />
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuItem
-            onClick={() => handleManage('disable')}
-            disabled={isRoot}
-          >
-            {t('Disable')}
-            <DropdownMenuShortcut>
-              <PowerOff size={16} />
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
-        )}
+        {statusMenuItem}
 
-        {isAdmin && !isRoot && (
+        {canWrite && isAdmin && !isRoot && (
           <DropdownMenuItem onClick={() => handleManage('demote')}>
             {t('Demote')}
             <DropdownMenuShortcut>
@@ -242,7 +258,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           </DropdownMenuItem>
         )}
 
-        {!isAdmin && (
+        {canWrite && !isAdmin && (
           <DropdownMenuItem onClick={() => handleManage('promote')}>
             {t('Promote')}
             <DropdownMenuShortcut>
@@ -251,70 +267,80 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
           </DropdownMenuItem>
         )}
 
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault()
-            setBindingDialogOpen(true)
-          }}
-        >
-          {t('Manage Bindings')}
-          <DropdownMenuShortcut>
-            <Link2 size={16} />
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {canManage ? (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault()
+              setOrganizationDialogOpen(true)
+            }}
+          >
+            {t('Organization')}
+            <DropdownMenuShortcut>
+              <Building2 size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
 
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault()
-            setSubscriptionsDialogOpen(true)
-          }}
-        >
-          {t('Manage Subscriptions')}
-          <DropdownMenuShortcut>
-            <CreditCard size={16} />
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {canManage ? (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault()
+              setBindingDialogOpen(true)
+            }}
+          >
+            {t('Manage Bindings')}
+            <DropdownMenuShortcut>
+              <Link2 size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
 
-        <DropdownMenuSeparator />
+        {canManage ? <DropdownMenuSeparator /> : null}
 
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault()
-            setResetPasskeyOpen(true)
-          }}
-          disabled={isRoot}
-        >
-          {t('Reset Passkey')}
-          <DropdownMenuShortcut>
-            <KeyRound size={16} />
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {canManage ? (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault()
+              setResetPasskeyOpen(true)
+            }}
+            disabled={isRoot}
+          >
+            {t('Reset Passkey')}
+            <DropdownMenuShortcut>
+              <KeyRound size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
 
-        <DropdownMenuItem
-          onSelect={(event) => {
-            event.preventDefault()
-            setResetTwoFAOpen(true)
-          }}
-          disabled={isRoot}
-        >
-          {t('Reset 2FA')}
-          <DropdownMenuShortcut>
-            <ShieldAlert size={16} />
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {canManage ? (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault()
+              setResetTwoFAOpen(true)
+            }}
+            disabled={isRoot}
+          >
+            {t('Reset 2FA')}
+            <DropdownMenuShortcut>
+              <ShieldAlert size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
 
-        <DropdownMenuSeparator />
+        {canManage && canWrite ? <DropdownMenuSeparator /> : null}
 
-        <DropdownMenuItem
-          onClick={handleDelete}
-          className='text-destructive focus:text-destructive'
-          disabled={isRoot}
-        >
-          {t('Delete')}
-          <DropdownMenuShortcut>
-            <Trash2 size={16} />
-          </DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {canWrite ? (
+          <DropdownMenuItem
+            onClick={handleDelete}
+            className='text-destructive focus:text-destructive'
+            disabled={isRoot}
+          >
+            {t('Delete')}
+            <DropdownMenuShortcut>
+              <Trash2 size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
       </DataTableRowActionMenu>
 
       <ConfirmDialog
@@ -341,18 +367,18 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         handleConfirm={handleResetTwoFA}
       />
 
+      <UserOrganizationDialog
+        open={organizationDialogOpen}
+        onOpenChange={setOrganizationDialogOpen}
+        user={user}
+        onSuccess={triggerRefresh}
+      />
+
       <UserBindingDialog
         open={bindingDialogOpen}
         onOpenChange={setBindingDialogOpen}
         userId={user.id}
         onUnbindSuccess={triggerRefresh}
-      />
-
-      <UserSubscriptionsDialog
-        open={subscriptionsDialogOpen}
-        onOpenChange={setSubscriptionsDialogOpen}
-        user={{ id: user.id, username: user.username }}
-        onSuccess={triggerRefresh}
       />
     </div>
   )

@@ -1,0 +1,324 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "new-api 权限校验架构",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-authz-20261109-144025/authz-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:ZJY25/APIHub.git",
+      "link_mode": "local-only",
+      "revision": "764cffa8f873af6ccc3fb39cf562dc74fa06b88b"
+    }
+  },
+  "components": [
+    {
+      "id": "session",
+      "type": "security",
+      "label": "浏览器会话",
+      "sublabel": "Cookie · 会话版本",
+      "pos": [40, 90],
+      "size": [170, 66]
+    },
+    {
+      "id": "pat",
+      "type": "security",
+      "label": "面板访问令牌",
+      "sublabel": "PAT · 哈希存储",
+      "pos": [40, 230],
+      "size": [170, 66]
+    },
+    {
+      "id": "apiKey",
+      "type": "security",
+      "label": "模型 API Key",
+      "sublabel": "sk- · 渠道令牌",
+      "pos": [40, 400],
+      "size": [170, 66]
+    },
+    {
+      "id": "userAuth",
+      "type": "backend",
+      "label": "会话 / PAT 鉴权",
+      "sublabel": "UserAuth · AdminAuth · RootAuth",
+      "pos": [280, 120],
+      "size": [190, 74],
+      "sources": [
+        { "path": "middleware/auth.go", "line": 132, "end_line": 148, "label": "角色级鉴权" }
+      ]
+    },
+    {
+      "id": "tokenAuth",
+      "type": "backend",
+      "label": "模型令牌鉴权",
+      "sublabel": "状态 · IP 白名单 · 额度",
+      "pos": [280, 380],
+      "size": [190, 74],
+      "sources": [
+        { "path": "middleware/auth.go", "line": 528, "end_line": 560, "label": "TokenAuth" }
+      ]
+    },
+    {
+      "id": "scopeRule",
+      "type": "security",
+      "label": "PAT 路由作用域",
+      "sublabel": "未声明路由即拒绝",
+      "tag": "fail-closed",
+      "pos": [540, 120],
+      "size": [190, 74],
+      "sources": [
+        { "path": "middleware/access_token_routes.go", "line": 39, "end_line": 57, "label": "路由作用域声明" },
+        { "path": "middleware/auth.go", "line": 286, "end_line": 300, "label": "作用域执行" }
+      ]
+    },
+    {
+      "id": "requirePerm",
+      "type": "security",
+      "label": "RequirePermission",
+      "sublabel": "资源:动作 → 允许/拒绝",
+      "pos": [540, 270],
+      "size": [190, 74],
+      "sources": [
+        { "path": "middleware/auth.go", "line": 410, "end_line": 420, "label": "权限中间件" },
+        { "path": "router/channel-router.go", "line": 22, "end_line": 25, "label": "路由声明" }
+      ]
+    },
+    {
+      "id": "orgGate",
+      "type": "security",
+      "label": "组织策略门",
+      "sublabel": "OrgPolicyGate · 版本比对",
+      "pos": [540, 420],
+      "size": [190, 74]
+    },
+    {
+      "id": "resolver",
+      "type": "backend",
+      "label": "角色解析",
+      "sublabel": "显式绑定 > 组织层级 > users.role",
+      "pos": [810, 60],
+      "size": [210, 74]
+    },
+    {
+      "id": "can",
+      "type": "backend",
+      "label": "authz.Can",
+      "sublabel": "超管短路 · 覆盖 · 基线",
+      "pos": [810, 230],
+      "size": [180, 74],
+      "sources": [
+        { "path": "service/authz/resolver.go", "line": 10, "end_line": 35, "label": "判定顺序" }
+      ]
+    },
+    {
+      "id": "casbin",
+      "type": "backend",
+      "label": "Casbin Enforcer",
+      "sublabel": "内存快照 · SyncedEnforcer",
+      "pos": [810, 390],
+      "size": [210, 74],
+      "sources": [
+        { "path": "service/authz/enforcer.go", "line": 33, "end_line": 66, "label": "引擎初始化" },
+        { "path": "service/authz/adapter.go", "line": 22, "end_line": 54, "label": "GORM 适配器" }
+      ]
+    },
+    {
+      "id": "scope",
+      "type": "backend",
+      "label": "数据范围 ScopeFor",
+      "sublabel": "Self / Team / Department / All",
+      "pos": [1080, 270],
+      "size": [200, 74]
+    },
+    {
+      "id": "authzDB",
+      "type": "database",
+      "label": "授权存储",
+      "sublabel": "casbin_rule · user_roles",
+      "pos": [760, 600],
+      "size": [230, 70],
+      "sources": [
+        { "path": "service/authz/adapter.go", "line": 22, "end_line": 27, "label": "策略读取" }
+      ]
+    },
+    {
+      "id": "orgDB",
+      "type": "database",
+      "label": "组织与令牌",
+      "sublabel": "users · departments · teams · projects",
+      "pos": [1050, 600],
+      "size": [250, 70]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "鉴权与授权中间件",
+      "wraps": ["userAuth", "tokenAuth", "scopeRule", "requirePerm", "orgGate"],
+      "pad": 18
+    },
+    {
+      "kind": "region",
+      "label": "授权决策 service/authz",
+      "wraps": ["resolver", "can", "casbin", "scope"],
+      "pad": 18
+    }
+  ],
+  "connections": [
+    {
+      "id": "session-to-user-auth",
+      "from": "session",
+      "to": "userAuth",
+      "label": "登录态",
+      "variant": "emphasis"
+    },
+    {
+      "id": "pat-to-user-auth",
+      "from": "pat",
+      "to": "userAuth",
+      "label": "PAT"
+    },
+    {
+      "id": "api-key-to-token-auth",
+      "from": "apiKey",
+      "to": "tokenAuth",
+      "label": "sk- 密钥",
+      "variant": "emphasis"
+    },
+    {
+      "id": "user-auth-to-scope-rule",
+      "from": "userAuth",
+      "to": "scopeRule",
+      "label": "作用域",
+      "variant": "security"
+    },
+    {
+      "id": "user-auth-to-require-perm",
+      "from": "userAuth",
+      "to": "requirePerm",
+      "label": "会话直通",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "scope-rule-to-require-perm",
+      "from": "scopeRule",
+      "to": "requirePerm",
+      "label": "放行",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "require-perm-to-can",
+      "from": "requirePerm",
+      "to": "can",
+      "label": "权限判定",
+      "variant": "emphasis"
+    },
+    {
+      "id": "token-auth-to-org-gate",
+      "from": "tokenAuth",
+      "to": "orgGate",
+      "label": "版本",
+      "variant": "security"
+    },
+    {
+      "id": "can-to-resolver",
+      "from": "can",
+      "to": "resolver",
+      "label": "解析角色",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "can-to-casbin",
+      "from": "can",
+      "to": "casbin",
+      "label": "策略查询",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "resolver-to-scope",
+      "from": "resolver",
+      "to": "scope",
+      "label": "层级推导",
+      "variant": "security"
+    },
+    {
+      "id": "casbin-to-authz-db",
+      "from": "casbin",
+      "to": "authzDB",
+      "label": "GORM 加载",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "scope-to-org-db",
+      "from": "scope",
+      "to": "orgDB",
+      "label": "行级过滤",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "org-gate-to-org-db",
+      "from": "orgGate",
+      "to": "orgDB",
+      "label": "版本不符时重编译",
+      "fromSide": "bottom",
+      "toSide": "bottom",
+      "via": [[635, 706], [1175, 706]]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "三类凭证",
+      "items": [
+        "浏览器会话带会话版本，可管理登录会话；PAT 无法管理浏览器会话",
+        "面板访问令牌按路由声明作用域，未声明路由一律拒绝并写审计",
+        "模型 API Key 由 TokenAuth 校验状态、IP 白名单与额度"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "功能权限判定顺序",
+      "items": [
+        "超管角色直接放行，不查策略表",
+        "其次检查用户级显式覆盖，deny 优先于 allow",
+        "最后取角色基线并集；未注册的权限默认拒绝"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "角色来源优先级",
+      "items": [
+        "显式 user_roles 绑定优先",
+        "否则取组织层级：部门主管、组长",
+        "再回落到 users.role 的平台身份，普通用户为 member"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "组织策略与失效",
+      "items": [
+        "/v1 请求比对令牌内打包的部门/团队/项目版本与内存版本，无数据库查询",
+        "版本不一致时重编译组织策略、回写令牌快照并刷新模型白名单",
+        "停用部门、关闭项目或移除项目成员立即拒绝"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "数据范围与同步",
+      "items": [
+        "平台超管与审计角色为全量范围，其余按组织归属降为 department / team / self",
+        "范围过滤通过 users 子查询实现，独立日志库同样适用",
+        "角色与权限变更后刷新本地快照；各节点周期 ReloadPolicy 传播变更",
+        "组织变更递增 policy_version，使已签发令牌在下一次请求失效"
+      ]
+    }
+  ]
+}

@@ -52,7 +52,7 @@ afterEach(() => {
 it('keeps provider drafts across tabs and saves nested expressions with the model version', async () => {
   useAuthStore
     .getState()
-    .auth.setUser({ id: 1, username: 'administrator', role: 100 })
+    .auth.setUser({ id: '1', username: 'administrator', role: 100 })
   usePricingPreferencesStore.setState({ currency: 'USD' })
   const expression = 'tier("base", u("seconds") * 0.4)'
   const values = {

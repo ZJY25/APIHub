@@ -27,7 +27,7 @@ import {
 
 const rows: FlowQuotaDataItem[] = [
   {
-    user_id: 1,
+    user_id: '1',
     username: 'alice',
     node_name: 'node-a',
     token_id: 11,
@@ -41,7 +41,7 @@ const rows: FlowQuotaDataItem[] = [
     count: 2,
   },
   {
-    user_id: 1,
+    user_id: '1',
     username: 'alice',
     node_name: 'node-a',
     token_id: 11,
@@ -55,7 +55,7 @@ const rows: FlowQuotaDataItem[] = [
     count: 1,
   },
   {
-    user_id: 2,
+    user_id: '2',
     username: 'bob',
     node_name: 'node-b',
     token_id: 22,
@@ -72,7 +72,7 @@ const rows: FlowQuotaDataItem[] = [
 
 const topLimitRows: FlowQuotaDataItem[] = [
   {
-    user_id: 1,
+    user_id: '1',
     username: 'alpha',
     use_group: 'vip',
     channel_id: 201,
@@ -83,7 +83,7 @@ const topLimitRows: FlowQuotaDataItem[] = [
     count: 1,
   },
   {
-    user_id: 2,
+    user_id: '2',
     username: 'beta',
     use_group: 'default',
     channel_id: 202,
@@ -94,7 +94,7 @@ const topLimitRows: FlowQuotaDataItem[] = [
     count: 20,
   },
   {
-    user_id: 3,
+    user_id: '3',
     username: 'gamma',
     use_group: 'free',
     channel_id: 203,
@@ -619,7 +619,7 @@ describe('dashboard flow data', () => {
   test('highlights shared aggregate edges when they contain an active path', () => {
     const sharedRows: FlowQuotaDataItem[] = [
       {
-        user_id: 1,
+        user_id: '1',
         username: 'alice',
         use_group: 'vip',
         channel_id: 101,
@@ -630,7 +630,7 @@ describe('dashboard flow data', () => {
         count: 2,
       },
       {
-        user_id: 2,
+        user_id: '2',
         username: 'bob',
         use_group: 'vip',
         channel_id: 101,

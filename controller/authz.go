@@ -22,3 +22,19 @@ func GetPermissionCatalog(c *gin.Context) {
 		},
 	})
 }
+
+// GetMyPermissions returns the permission schema together with the caller's
+// effective capability matrix. The dashboard uses it to render menu entries
+// without hardcoding role checks.
+func GetMyPermissions(c *gin.Context) {
+	userID := c.GetInt("id")
+	role := c.GetInt("role")
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"resources":   authz.Catalog(),
+			"permissions": authz.Capabilities(userID, role),
+		},
+	})
+}

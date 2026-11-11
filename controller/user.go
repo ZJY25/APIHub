@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -338,7 +339,8 @@ func Register(c *gin.Context) {
 func GetAllUsers(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
-	users, total, err := model.GetAllUsers(pageInfo, sortOptions)
+	scope := userDataScope(c)
+	users, total, err := model.GetAllUsers(pageInfo, scope, sortOptions)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -349,6 +351,15 @@ func GetAllUsers(c *gin.Context) {
 
 	common.ApiSuccess(c, pageInfo)
 	return
+}
+
+// userDataScope limits the user list to the caller's department or team. It is
+// shared by the list and search endpoints so both paginate over the same rows.
+func userDataScope(c *gin.Context) func(*gorm.DB) *gorm.DB {
+	scope := authz.ScopeFor(c.GetInt("id"), c.GetInt("role"))
+	return func(tx *gorm.DB) *gorm.DB {
+		return scope.Apply(tx, "users.id")
+	}
 }
 
 func SearchUsers(c *gin.Context) {
@@ -368,7 +379,26 @@ func SearchUsers(c *gin.Context) {
 	}
 	pageInfo := common.GetPageQuery(c)
 	sortOptions := model.NewUserSortOptions(c.Query("sort_by"), c.Query("sort_order"))
-	users, total, err := model.SearchUsers(keyword, group, role, status, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), sortOptions)
+	scope := userDataScope(c)
+	filter := model.UserSearchFilter{
+		Keyword: keyword,
+		Group:   group,
+		Role:    role,
+		Status:  status,
+	}
+	if raw := c.Query("department_id"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			filter.DepartmentId = parsed
+			filter.DepartmentFilterSet = true
+		}
+	}
+	if raw := c.Query("team_id"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			filter.TeamId = parsed
+			filter.TeamFilterSet = true
+		}
+	}
+	users, total, err := model.SearchUsers(filter, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), scope, sortOptions)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -384,6 +414,26 @@ func canManageTargetRole(myRole int, targetRole int) bool {
 	return myRole == common.RoleRootUser || myRole > targetRole
 }
 
+// canManageUserTarget reports whether the actor may read or operate on the
+// target account. Account-level restrictions still keep non-superusers away
+// from admin and root accounts, but same-role members inside the actor's
+// organization scope are manageable as long as the RBAC route permission
+// allows the action.
+func canManageUserTarget(c *gin.Context, target *model.User) bool {
+	myRole := c.GetInt("role")
+	if myRole >= common.RoleAdminUser {
+		return canManageTargetRole(myRole, target.Role)
+	}
+	if target.Role >= common.RoleAdminUser {
+		return false
+	}
+	ids, restricted := authz.ScopeFor(c.GetInt("id"), myRole).UserIDs()
+	if !restricted {
+		return true
+	}
+	return slices.Contains(ids, target.Id)
+}
+
 func GetUser(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -395,8 +445,7 @@ func GetUser(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	myRole := c.GetInt("role")
-	if !canManageTargetRole(myRole, user.Role) {
+	if !canManageUserTarget(c, user) {
 		common.ApiErrorT(c, "No permission to access users of same or higher level")
 		return
 	}
@@ -496,12 +545,15 @@ func buildSelfUserData(user *model.User) map[string]any {
 	permissions := calculateUserPermissions(user.Role)
 	permissions["admin_permissions"] = authz.Capabilities(user.Id, user.Role)
 	return map[string]any{
-		"id":                user.Id,
+		"id":                strconv.Itoa(user.Id),
 		"username":          user.Username,
 		"display_name":      user.DisplayName,
 		"has_password":      user.HasPassword,
 		"role":              user.Role,
 		"status":            user.Status,
+		"org_level":         user.OrgLevel,
+		"department_id":     user.DepartmentId,
+		"team_id":           user.TeamId,
 		"email":             user.Email,
 		"github_id":         user.GitHubId,
 		"discord_id":        user.DiscordId,
@@ -675,15 +727,14 @@ func UpdateUser(c *gin.Context) {
 		return
 	}
 	updatedUser.Role = originUser.Role
-	myRole := c.GetInt("role")
-	if !canManageTargetRole(myRole, originUser.Role) {
+	if !canManageUserTarget(c, originUser) {
 		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
 		return
 	}
 	updatePassword := updatedUser.Password != ""
 	auditParams := map[string]any{
 		"username": originUser.Username,
-		"id":       updatedUser.Id,
+		"id":       strconv.Itoa(updatedUser.Id),
 	}
 	// Resetting a password or rewriting the admin permission matrix changes what
 	// the managed account can do or who can sign in to it.
@@ -751,8 +802,7 @@ func AdminClearUserBinding(c *gin.Context) {
 		return
 	}
 
-	myRole := c.GetInt("role")
-	if !canManageTargetRole(myRole, user.Role) {
+	if !canManageUserTarget(c, user) {
 		common.ApiErrorT(c, "No permission to access users of same or higher level")
 		return
 	}
@@ -936,8 +986,7 @@ func DeleteUser(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	myRole := c.GetInt("role")
-	if myRole <= originUser.Role {
+	if !canManageUserTarget(c, originUser) {
 		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
 		return
 	}
@@ -952,7 +1001,7 @@ func DeleteUser(c *gin.Context) {
 	}
 	recordManageAuditFor(c, originUser.Id, "user.delete", map[string]any{
 		"username":              originUser.Username,
-		"id":                    originUser.Id,
+		"id":                    strconv.Itoa(originUser.Id),
 		"verification_method":   authorization.Method,
 		"revoked_access_tokens": revokedAccessTokens,
 	})
@@ -1082,7 +1131,7 @@ func updateAdminPermissionsForUserInTx(c *gin.Context, tx *gorm.DB, userID int, 
 }
 
 type ManageRequest struct {
-	Id     int    `json:"id"`
+	Id     int    `json:"id,string"`
 	Action string `json:"action"`
 	Value  int    `json:"value"`
 	Mode   string `json:"mode"`
@@ -1111,7 +1160,7 @@ func ManageUser(c *gin.Context) {
 		return
 	}
 	myRole := c.GetInt("role")
-	if !canManageTargetRole(myRole, user.Role) {
+	if !canManageUserTarget(c, &user) {
 		common.ApiErrorT(c, "No permission to update users of same or higher permission level")
 		return
 	}
@@ -1125,6 +1174,10 @@ func ManageUser(c *gin.Context) {
 	case "enable":
 		user.Status = common.UserStatusEnabled
 	case "delete":
+		if !authz.Can(c.GetInt("id"), myRole, authz.UserWrite) {
+			common.ApiErrorT(c, "No permission to delete users")
+			return
+		}
 		if user.Role == common.RoleRootUser {
 			common.ApiErrorT(c, "Cannot delete super administrator account")
 			return
@@ -1146,7 +1199,7 @@ func ManageUser(c *gin.Context) {
 		recordManageAuditFor(c, user.Id, "user.manage", map[string]any{
 			"action":                req.Action,
 			"username":              user.Username,
-			"id":                    user.Id,
+			"id":                    strconv.Itoa(user.Id),
 			"verification_method":   authorization.Method,
 			"revoked_access_tokens": revokedAccessTokens,
 		})
@@ -1222,7 +1275,7 @@ func ManageUser(c *gin.Context) {
 	recordManageAuditFor(c, user.Id, "user.manage", map[string]any{
 		"action":              req.Action,
 		"username":            user.Username,
-		"id":                  user.Id,
+		"id":                  strconv.Itoa(user.Id),
 		"verification_method": authorization.Method,
 	})
 	clearUser := model.User{

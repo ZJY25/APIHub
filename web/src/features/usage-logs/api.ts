@@ -143,7 +143,7 @@ export async function exportLogs(
 }
 
 export async function getUserInfo(
-  userId: number
+  userId: string
 ): Promise<{ success: boolean; message?: string; data?: UserInfo }> {
   const res = await api.get(`/api/user/${userId}`)
   return res.data

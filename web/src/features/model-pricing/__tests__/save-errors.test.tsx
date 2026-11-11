@@ -48,7 +48,7 @@ it.each([200, 400])(
   async (status) => {
     useAuthStore
       .getState()
-      .auth.setUser({ id: 1, username: 'administrator', role: 100 })
+      .auth.setUser({ id: '1', username: 'administrator', role: 100 })
     usePricingPreferencesStore.setState({ currency: 'USD' })
     const values = {
       'billing_setting.billing_mode': 'tiered_expr',

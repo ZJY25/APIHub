@@ -225,7 +225,7 @@ export interface AffiliateTransferRequest {
  */
 export interface UserWalletData {
   /** User ID */
-  id: number
+  id: string
   /** Username */
   username: string
   /** Current quota balance */
@@ -256,7 +256,7 @@ export interface TopupRecord {
   /** Record ID */
   id: number
   /** User ID */
-  user_id: number
+  user_id: string
   /** Topup amount (quota) */
   amount: number
   /** Payment amount (actual money paid) */

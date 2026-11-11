@@ -8,7 +8,7 @@ import (
 )
 
 type FlowQuotaData struct {
-	UserID      int    `json:"user_id,omitempty" gorm:"column:user_id"`
+	UserID      int    `json:"user_id,string,omitempty" gorm:"type:bigint;column:user_id"`
 	Username    string `json:"username,omitempty" gorm:"column:username"`
 	NodeName    string `json:"node_name,omitempty" gorm:"column:node_name"`
 	TokenID     int    `json:"token_id,omitempty" gorm:"column:token_id"`

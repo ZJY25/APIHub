@@ -110,7 +110,7 @@ function postCalls(url: string) {
 
 beforeEach(() => {
   proofCount = 0
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
+  useAuthStore.getState().auth.setUser({ id: '1', username: 'admin', role: 100 })
   vi.stubGlobal('localStorage', {
     getItem: () => null,
     setItem: () => undefined,

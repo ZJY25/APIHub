@@ -47,7 +47,7 @@ export function useAccessTokens() {
   const sessionId = useAuthStore((state) => state.auth.session?.sid)
   const [createdToken, setCreatedToken] = useState<{
     value: string
-    userId: number | undefined
+    userId: string | undefined
     sessionId: string | undefined
   } | null>(null)
   const [pending, setPending] = useState(false)

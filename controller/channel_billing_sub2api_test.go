@@ -59,8 +59,28 @@ func TestUpdateChannelSub2APIBalanceRemainingPreferred(t *testing.T) {
 	channel := newSub2APITestChannel(t, server.URL)
 	balance, err := updateChannelSub2APIBalance(channel)
 	require.NoError(t, err)
-	assert.InDelta(t, 986.17194888, balance, 1e-9)
-	assert.InDelta(t, 986.17194888, channel.Balance, 1e-9)
+	// Upstream balances are money: the stored and returned value keeps two decimals.
+	assert.InDelta(t, 986.17, balance, 1e-9)
+	assert.InDelta(t, 986.17, channel.Balance, 1e-9)
+
+	stored := model.Channel{}
+	require.NoError(t, model.DB.First(&stored, channel.Id).Error)
+	assert.InDelta(t, 986.17, stored.Balance, 1e-9)
+}
+
+func TestChannelUpdateBalanceRoundsToCents(t *testing.T) {
+	setupSub2APIBalanceTest(t)
+	channel := newSub2APITestChannel(t, "http://127.0.0.1")
+
+	channel.UpdateBalance(52.92191780821918)
+	assert.InDelta(t, 52.92, channel.Balance, 1e-9)
+
+	channel.UpdateBalance(0.005)
+	assert.InDelta(t, 0.01, channel.Balance, 1e-9)
+
+	stored := model.Channel{}
+	require.NoError(t, model.DB.First(&stored, channel.Id).Error)
+	assert.InDelta(t, 0.01, stored.Balance, 1e-9)
 }
 
 func TestUpdateChannelSub2APIBalanceWalletFallback(t *testing.T) {

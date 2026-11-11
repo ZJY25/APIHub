@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "new-api 运行时架构",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-new-api-20261106-083622/new-api-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:ZJY25/APIHub.git",
+      "provider": "github",
+      "link_mode": "local-only",
+      "revision": "764cffa8f873af6ccc3fb39cf562dc74fa06b88b"
+    }
+  },
+  "components": [
+    {
+      "id": "console",
+      "type": "frontend",
+      "label": "React 控制台",
+      "sublabel": "web/ · Bun + Rsbuild",
+      "pos": [40, 40],
+      "size": [170, 68],
+      "sources": [{ "path": "web/src/main.tsx", "line": 19, "end_line": 36 }]
+    },
+    {
+      "id": "client",
+      "type": "external",
+      "label": "AI 客户端",
+      "sublabel": "OpenAI / Claude / Gemini SDK",
+      "pos": [470, 40],
+      "size": [180, 68]
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "Gin HTTP 服务",
+      "sublabel": "router/ + middleware/ + controller/",
+      "pos": [270, 170],
+      "size": [260, 80],
+      "sources": [
+        { "path": "main.go", "line": 180, "end_line": 199 },
+        { "path": "router/relay-router.go", "line": 71, "end_line": 92 }
+      ]
+    },
+    {
+      "id": "service",
+      "type": "backend",
+      "label": "业务服务层",
+      "sublabel": "service/ · 计费 / 渠道 / 任务",
+      "pos": [240, 320],
+      "size": [200, 80],
+      "sources": [
+        { "path": "middleware/distributor.go", "line": 100, "end_line": 119 },
+        { "path": "service/quota.go", "line": 433, "end_line": 463 }
+      ]
+    },
+    {
+      "id": "relaycore",
+      "type": "backend",
+      "label": "Relay 核心",
+      "sublabel": "relay/ · 协议转换 + 渠道适配",
+      "pos": [560, 320],
+      "size": [210, 80],
+      "sources": [
+        { "path": "controller/relay.go", "line": 177, "end_line": 215 },
+        { "path": "relay/relay_adaptor.go", "line": 50, "end_line": 128 }
+      ]
+    },
+    {
+      "id": "upstream",
+      "type": "external",
+      "label": "上游 AI 供应商",
+      "sublabel": "40+ · HTTPS / SSE",
+      "pos": [890, 320],
+      "size": [180, 80]
+    },
+    {
+      "id": "model",
+      "type": "backend",
+      "label": "数据访问层",
+      "sublabel": "model/ · GORM + 缓存",
+      "pos": [270, 490],
+      "size": [210, 80],
+      "sources": [
+        { "path": "model/channel_cache.go", "line": 27, "end_line": 36 },
+        { "path": "model/channel_cache.go", "line": 117, "end_line": 138 }
+      ]
+    },
+    {
+      "id": "maindb",
+      "type": "database",
+      "label": "主数据库",
+      "sublabel": "SQLite / MySQL / PostgreSQL",
+      "pos": [40, 650],
+      "size": [180, 72],
+      "sources": [{ "path": "model/main.go", "line": 143, "end_line": 183 }]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "可选 · 降级内存缓存",
+      "pos": [280, 650],
+      "size": [160, 68],
+      "sources": [{ "path": "common/redis.go", "line": 24, "end_line": 39 }]
+    },
+    {
+      "id": "logdb",
+      "type": "database",
+      "label": "日志数据库",
+      "sublabel": "可选 ClickHouse",
+      "pos": [500, 650],
+      "size": [180, 72],
+      "sources": [
+        { "path": "model/log.go", "line": 339 },
+        { "path": "model/main.go", "line": 235, "end_line": 245 }
+      ]
+    }
+  ],
+  "connections": [
+    { "id": "console-api", "from": "console", "to": "gateway", "label": "管理 REST /api" },
+    { "id": "client-api", "from": "client", "to": "gateway", "label": "API 请求 /v1", "variant": "emphasis" },
+    { "id": "gateway-service", "from": "gateway", "to": "service", "label": "渠道选择 / 计费" },
+    { "id": "gateway-relay", "from": "gateway", "to": "relaycore", "label": "Relay()" },
+    { "id": "relay-upstream", "from": "relaycore", "to": "upstream", "label": "上游请求 / SSE", "variant": "emphasis" },
+    { "id": "relay-service", "from": "relaycore", "to": "service", "label": "预扣 / 结算额度" },
+    { "id": "service-model", "from": "service", "to": "model", "label": "GORM / 缓存" },
+    { "id": "model-maindb", "from": "model", "to": "maindb", "label": "读写" },
+    { "id": "model-redis", "from": "model", "to": "redis", "label": "缓存" },
+    { "id": "model-logdb", "from": "model", "to": "logdb", "label": "消费日志" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "入口与鉴权",
+      "items": [
+        "控制台与 AI 客户端共用同一个 Gin 服务",
+        "TokenAuth 校验 API 令牌、IP 白名单与用户缓存",
+        "Distribute 按分组与模型从内存渠道缓存中选择渠道"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "中转核心",
+      "items": [
+        "按 apiType 分发到 40+ 渠道适配器",
+        "relaykit 独立模块承担协议 DTO 与跨协议转换",
+        "支持 SSE 流式与 Responses WebSocket"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "存储与计费",
+      "items": [
+        "主库同时支持 SQLite / MySQL / PostgreSQL",
+        "日志可写入独立数据库，并支持 ClickHouse",
+        "Redis 未配置时自动降级为进程内缓存"
+      ]
+    }
+  ]
+}

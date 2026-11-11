@@ -39,7 +39,7 @@ func setupAccessTokenAudit(t *testing.T) (*model.User, string) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, i18n.Init())
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Log{}, &model.AuditLog{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.UserAccessToken{}, &model.Option{},
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Log{}, &model.AuditLog{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.UserRole{}, &model.UserAccessToken{}, &model.Option{},
 		&model.AuthFlow{}, &model.TwoFA{}, &model.TwoFABackupCode{}, &model.PasskeyCredential{}, &model.UserOAuthBinding{}))
 	model.DB, model.LOG_DB = db, db
 	common.SetDatabaseTypes(common.DatabaseTypeSQLite, common.DatabaseTypeSQLite)
@@ -57,6 +57,10 @@ func setupAccessTokenAudit(t *testing.T) (*model.User, string) {
 	token := "legacy-opaque-token"
 	user := &model.User{Username: "audit-owner", Password: "placeholder", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AccessToken: &token, AuthVersion: 1, AffCode: "audit-owner"}
 	require.NoError(t, db.Create(user).Error)
+	// The account keeps the legacy admin system role for AdminAuth, while its
+	// authorization baseline is the non-superuser ops role so revoked grants
+	// remain observable.
+	require.NoError(t, authz.SetUserRoles(user.Id, []string{authz.BuiltInRoleOps}))
 	return user, token
 }
 
@@ -91,6 +95,8 @@ func newAccessTokenTestRouter() *gin.Engine {
 	tokenRoute.PATCH("/:id", UpdateAccessToken)
 	tokenRoute.DELETE("/:id", DeleteAccessToken)
 	tokenRoute.DELETE("/legacy", RevokeLegacyAccessToken)
+	// The production router declares this scope when it registers the route.
+	middleware.DeclareAccessTokenPermissionRoute(http.MethodDelete, "/api/user/:id", authz.UserWrite)
 	adminRoute := userRoute.Group("/", middleware.AdminAuth())
 	adminRoute.DELETE("/:id", DeleteUser)
 	return router
@@ -1144,20 +1150,20 @@ func TestAuditDatabaseMatrix(t *testing.T) {
 					verifyAuditRoleStorage(t)
 					verifyAuditJSONStorage(t)
 					require.NoError(t, authz.Init(model.DB))
-					assert.False(t, authz.Can(1, common.RoleAdminUser, authz.AuditRead))
+					assert.False(t, authz.Can(1, common.RoleCommonUser, authz.AuditRead))
 					require.NoError(t, model.DB.Transaction(func(tx *gorm.DB) error {
 						return authz.SetUserPermissionsInTx(tx, 1, authz.PermissionsMap{authz.ResourceAudit: {authz.ActionRead: true}})
 					}))
 					require.NoError(t, authz.ReloadPolicy())
-					assert.True(t, authz.Can(1, common.RoleAdminUser, authz.AuditRead))
+					assert.True(t, authz.Can(1, common.RoleCommonUser, authz.AuditRead))
 					require.NoError(t, authz.Init(model.DB))
 					require.NoError(t, authz.Init(model.DB))
-					assert.True(t, authz.Can(1, common.RoleAdminUser, authz.AuditRead))
+					assert.True(t, authz.Can(1, common.RoleCommonUser, authz.AuditRead))
 					require.NoError(t, model.DB.Transaction(func(tx *gorm.DB) error {
 						return authz.SetUserPermissionsInTx(tx, 1, authz.PermissionsMap{authz.ResourceAudit: {authz.ActionRead: false}})
 					}))
 					require.NoError(t, authz.ReloadPolicy())
-					assert.False(t, authz.Can(1, common.RoleAdminUser, authz.AuditRead))
+					assert.False(t, authz.Can(1, common.RoleCommonUser, authz.AuditRead))
 					assert.True(t, authz.Can(1, common.RoleRootUser, authz.AuditRead))
 				})
 			}

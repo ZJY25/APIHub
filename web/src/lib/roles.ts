@@ -18,6 +18,9 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { t } from 'i18next'
 
+// Platform identity returned by the API as user.role. It gates the platform
+// console (ordinary user, administrator, super admin) and is not the
+// organizational position, which the API exposes separately as org_level.
 export const ROLE = {
   GUEST: 0, // 后续如果需要用到这个角色那就再加，同语先留一下
   USER: 1,

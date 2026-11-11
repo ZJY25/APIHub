@@ -41,7 +41,7 @@ beforeEach(() => {
   window.localStorage.clear()
   useSystemConfigStore.setState(useSystemConfigStore.getInitialState(), true)
   useAuthStore.getState().auth.setUser({
-    id: 1,
+    id: '1',
     username: 'dashboard-user',
     role: 1,
     quota: 1000000,
@@ -116,8 +116,8 @@ describe('overview setup guide', () => {
       screen.getAllByRole('heading').map((heading) => heading.textContent)
     ).toEqual(['Overview', 'Usage at a glance'])
     expect(screen.queryByText('Setup guide complete')).not.toBeInTheDocument()
-    expect(screen.queryByText('Setup progress: 3/3')).not.toBeInTheDocument()
-    for (const name of ['API Keys', 'Channels', 'Usage Logs', 'Pricing']) {
+    expect(screen.queryByText('Setup progress: 2/2')).not.toBeInTheDocument()
+    for (const name of ['API Keys', 'Channels', 'Usage Logs']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
     const panel = document.getElementById(
@@ -181,13 +181,13 @@ describe('overview setup guide', () => {
     const user = userEvent.setup()
     useAuthStore
       .getState()
-      .auth.setUser({ id: 1, username: 'new-user', role: 1 })
+      .auth.setUser({ id: '1', username: 'new-user', role: 1 })
     await renderOverview()
 
     await user.click(
       await screen.findByRole('button', { name: 'Hide setup guide' })
     )
-    expect(screen.getByText('Setup progress: 1/3')).toBeVisible()
+    expect(screen.getByText('Setup progress: 1/2')).toBeVisible()
     expect(
       screen.getByText('Setup guide is collapsed. Expand it anytime.')
     ).toBeVisible()
@@ -203,18 +203,18 @@ describe('overview setup guide', () => {
 
   it('removes the collapsed progress banner when the remaining setup step completes', async () => {
     useAuthStore.getState().auth.setUser({
-      id: 1,
+      id: '1',
       username: 'dashboard-user',
       role: 1,
       quota: 1000000,
     })
     window.localStorage.setItem(storageKey, 'collapsed')
     await renderOverview()
-    expect(await screen.findByText('Setup progress: 2/3')).toBeVisible()
+    expect(await screen.findByText('Setup progress: 1/2')).toBeVisible()
 
     act(() => {
       useAuthStore.getState().auth.setUser({
-        id: 1,
+        id: '1',
         username: 'dashboard-user',
         role: 1,
         quota: 1000000,

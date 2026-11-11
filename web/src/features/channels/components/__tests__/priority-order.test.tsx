@@ -116,7 +116,7 @@ beforeEach(() => {
     localStorage.setItem(key, 'seen')
   }
   useAuthStore.getState().auth.setUser({
-    id: 1,
+    id: '1',
     username: 'test',
     display_name: 'Test',
     role: 100,
@@ -734,6 +734,26 @@ test('the compact more-actions button opens by keyboard and restores focus on Es
   await user.keyboard('{Escape}')
   await waitFor(() => expect(more).toHaveFocus())
   expect(more).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('the more-actions menu syncs the root wallet from channel balances', async () => {
+  await mount('card', false)
+  const user = userEvent.setup()
+  await user.click(
+    within(screen.getByRole('banner')).getByRole('button', {
+      name: 'More actions',
+    })
+  )
+  await user.click(
+    await screen.findByRole('menuitem', { name: 'Sync Root Wallet' })
+  )
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith(
+      '/api/channel/balance/sync_root',
+      {},
+      expect.objectContaining({ skipBusinessError: true })
+    )
+  )
 })
 
 test('sorting a table column updates the header selection and remains active in card view', async () => {

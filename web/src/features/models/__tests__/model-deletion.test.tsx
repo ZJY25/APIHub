@@ -165,7 +165,7 @@ describe('model deletion', () => {
 })
 
 it('lets a super administrator remove pricing independently of channel removal', async () => {
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'root', role: 100 })
+  useAuthStore.getState().auth.setUser({ id: '1', username: 'root', role: 100 })
   const post = vi.spyOn(api, 'post').mockResolvedValue({
     data: { success: true, data: { deleted_count: 2, updated_channels: 0 } },
   })
@@ -195,7 +195,7 @@ it('lets a super administrator remove pricing independently of channel removal',
 })
 
 it('keeps pricing removal unavailable to an ordinary administrator', () => {
-  useAuthStore.getState().auth.setUser({ id: 2, username: 'admin', role: 10 })
+  useAuthStore.getState().auth.setUser({ id: '2', username: 'admin', role: 10 })
   mount()
   expect(
     screen.getByRole('checkbox', { name: 'Also remove pricing' })

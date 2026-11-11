@@ -158,7 +158,7 @@ const sessionBundle = {
   access_token: 'access-token',
   token_type: 'Bearer' as const,
   access_expires_at: Math.floor(Date.now() / 1000) + 600,
-  user: { id: 42, username: 'user', role: 1 },
+  user: { id: '42', username: 'user', role: 1 },
   session: {
     sid: 'session',
     current: true,

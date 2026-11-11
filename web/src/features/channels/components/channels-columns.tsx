@@ -361,7 +361,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   const locale = toIntlLocale(i18n.resolvedLanguage || i18n.language)
   const balanceFormatOptions = {
     digitsLarge: 2,
-    digitsSmall: 4,
+    digitsSmall: 2,
     abbreviate: false,
     showSymbol: layout !== 'card',
   } as const
@@ -369,7 +369,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   const usedFull = withSuffix(
     formatQuotaWithCurrency(usedQuota, {
       digitsLarge: 2,
-      digitsSmall: 4,
+      digitsSmall: 2,
       abbreviate: true,
       showSymbol: layout !== 'card',
     })
@@ -472,7 +472,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
           t('Balance updated: {{balance}}', {
             balance: formatCurrencyFromUSD(response.balance, {
               digitsLarge: 2,
-              digitsSmall: 4,
+              digitsSmall: 2,
               abbreviate: false,
             }),
           })

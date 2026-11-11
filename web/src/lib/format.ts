@@ -22,7 +22,6 @@ import {
   formatCurrencyFromUSD,
   formatQuotaWithCurrency,
   getCurrencyDisplay,
-  getCurrencyFractionDigits,
 } from './currency'
 
 // ============================================================================
@@ -73,7 +72,7 @@ export function formatCurrencyUSD(value: number | null | undefined): string {
 export function formatQuota(quota: number): string {
   return formatQuotaWithCurrency(quota, {
     digitsLarge: 2,
-    digitsSmall: 4,
+    digitsSmall: 2,
     abbreviate: true,
   })
 }
@@ -94,7 +93,11 @@ export function parseQuotaFromDollars(amount: number): number {
   const exchangeRate =
     meta.kind === 'currency' || meta.kind === 'custom' ? meta.exchangeRate : 1
 
-  const usdAmount = exchangeRate > 0 ? amount / exchangeRate : amount
+  // Currency inputs are money: clamp the user-entered amount to cents before
+  // converting it to integer quota units.
+  const normalizedAmount = Math.round(amount * 100) / 100
+  const usdAmount =
+    exchangeRate > 0 ? normalizedAmount / exchangeRate : normalizedAmount
 
   return Math.round(usdAmount * config.quotaPerUnit)
 }
@@ -132,7 +135,7 @@ export function quotaUnitsToEditableAmount(units: number): number {
     return Math.round(amount)
   }
 
-  return Number(amount.toFixed(getCurrencyFractionDigits(amount)))
+  return Number(amount.toFixed(2))
 }
 
 /** Return the input step matching the configured editable quota precision. */
@@ -142,7 +145,7 @@ export function getEditableQuotaStep(): number {
     return 1
   }
 
-  return 10 ** -getCurrencyFractionDigits(0)
+  return 0.01
 }
 
 // ============================================================================

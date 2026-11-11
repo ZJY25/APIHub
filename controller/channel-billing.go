@@ -193,7 +193,7 @@ func updateChannelCloseAIBalance(channel *model.Channel) (float64, error) {
 		return 0, err
 	}
 	channel.UpdateBalance(response.TotalAvailable)
-	return response.TotalAvailable, nil
+	return channel.Balance, nil
 }
 
 func updateChannelOpenAISBBalance(channel *model.Channel) (float64, error) {
@@ -215,7 +215,7 @@ func updateChannelOpenAISBBalance(channel *model.Channel) (float64, error) {
 		return 0, err
 	}
 	channel.UpdateBalance(balance)
-	return balance, nil
+	return channel.Balance, nil
 }
 
 func updateChannelAIProxyBalance(channel *model.Channel) (float64, error) {
@@ -235,7 +235,7 @@ func updateChannelAIProxyBalance(channel *model.Channel) (float64, error) {
 		return 0, fmt.Errorf("code: %d, message: %s", response.ErrorCode, response.Message)
 	}
 	channel.UpdateBalance(response.Data.TotalPoints)
-	return response.Data.TotalPoints, nil
+	return channel.Balance, nil
 }
 
 func updateChannelAPI2GPTBalance(channel *model.Channel) (float64, error) {
@@ -251,7 +251,7 @@ func updateChannelAPI2GPTBalance(channel *model.Channel) (float64, error) {
 		return 0, err
 	}
 	channel.UpdateBalance(response.TotalRemaining)
-	return response.TotalRemaining, nil
+	return channel.Balance, nil
 }
 
 func updateChannelSiliconFlowBalance(channel *model.Channel) (float64, error) {
@@ -273,7 +273,7 @@ func updateChannelSiliconFlowBalance(channel *model.Channel) (float64, error) {
 		return 0, err
 	}
 	channel.UpdateBalance(balance)
-	return balance, nil
+	return channel.Balance, nil
 }
 
 func getDeepSeekBalanceUSD(response DeepSeekUsageResponse, usdExchangeRate float64) (float64, error) {
@@ -360,7 +360,7 @@ func updateChannelDeepSeekBalance(channel *model.Channel) (float64, error) {
 		return 0, err
 	}
 	channel.UpdateBalance(balance)
-	return balance, nil
+	return channel.Balance, nil
 }
 
 func updateChannelAIGC2DBalance(channel *model.Channel) (float64, error) {
@@ -375,7 +375,7 @@ func updateChannelAIGC2DBalance(channel *model.Channel) (float64, error) {
 		return 0, err
 	}
 	channel.UpdateBalance(response.TotalAvailable)
-	return response.TotalAvailable, nil
+	return channel.Balance, nil
 }
 
 func updateChannelOpenRouterBalance(channel *model.Channel) (float64, error) {
@@ -391,7 +391,7 @@ func updateChannelOpenRouterBalance(channel *model.Channel) (float64, error) {
 	}
 	balance := response.Data.TotalCredits - response.Data.TotalUsage
 	channel.UpdateBalance(balance)
-	return balance, nil
+	return channel.Balance, nil
 }
 
 func updateChannelMoonshotBalance(channel *model.Channel) (float64, error) {
@@ -425,7 +425,7 @@ func updateChannelMoonshotBalance(channel *model.Channel) (float64, error) {
 	availableBalanceCny := response.Data.AvailableBalance
 	availableBalanceUsd := decimal.NewFromFloat(availableBalanceCny).Div(decimal.NewFromFloat(operation_setting.Price)).InexactFloat64()
 	channel.UpdateBalance(availableBalanceUsd)
-	return availableBalanceUsd, nil
+	return channel.Balance, nil
 }
 
 func updateChannelSub2APIBalance(channel *model.Channel) (float64, error) {
@@ -472,7 +472,7 @@ func updateChannelSub2APIBalance(channel *model.Channel) (float64, error) {
 		return 0, errors.New("Sub2API /v1/usage reports an unlimited subscription without a finite balance")
 	}
 	channel.UpdateBalance(*balance)
-	return *balance, nil
+	return channel.Balance, nil
 }
 
 // updateChannelNewAPIBalance reads the upstream key's remaining quota. When the
@@ -532,7 +532,7 @@ func updateChannelNewAPIBalance(channel *model.Channel) (float64, error) {
 	}
 	balance := remaining / status.Data.QuotaPerUnit
 	channel.UpdateBalance(balance)
-	return balance, nil
+	return channel.Balance, nil
 }
 
 func fetchAdvancedCustomBalance(channel *model.Channel) (channelBalanceResult, error) {
@@ -609,7 +609,7 @@ func fetchAdvancedCustomBalance(channel *model.Channel) (channelBalanceResult, e
 				!math.IsNaN(balance) &&
 				!math.IsInf(balance, 0) {
 				channel.UpdateBalance(balance)
-				return channelBalanceResult{Balance: balance}, nil
+				return channelBalanceResult{Balance: channel.Balance}, nil
 			}
 		}
 	}
@@ -625,8 +625,12 @@ func updateChannelBalance(channel *model.Channel) (channelBalanceResult, error) 
 	if channel.Type == constant.ChannelTypeAdvancedCustom {
 		return fetchAdvancedCustomBalance(channel)
 	}
-	balance, err := updateStandardChannelBalance(channel)
-	return channelBalanceResult{Balance: balance}, err
+	if _, err := updateStandardChannelBalance(channel); err != nil {
+		return channelBalanceResult{}, err
+	}
+	// UpdateBalance stores the normalized two-decimal value on the channel, so
+	// return that instead of the raw provider conversion.
+	return channelBalanceResult{Balance: channel.Balance}, nil
 }
 
 func updateStandardChannelBalance(channel *model.Channel) (float64, error) {
@@ -695,7 +699,7 @@ func updateStandardChannelBalance(channel *model.Channel) (float64, error) {
 	}
 	balance := subscription.HardLimitUSD - usage.TotalUsage/100
 	channel.UpdateBalance(balance)
-	return balance, nil
+	return channel.Balance, nil
 }
 
 func UpdateChannelBalance(c *gin.Context) {
@@ -732,6 +736,88 @@ func UpdateChannelBalance(c *gin.Context) {
 		response["raw_response"] = result.RawResponse
 	}
 	c.JSON(http.StatusOK, response)
+}
+
+// rootWalletSyncWindowSeconds limits which channel balance snapshots may be
+// summed into the root wallet. Older snapshots are considered stale.
+const rootWalletSyncWindowSeconds int64 = 24 * 60 * 60
+
+type rootWalletSyncResult struct {
+	ChannelCount  int     `json:"channel_count"`
+	TotalBalance  float64 `json:"total_balance"`
+	Quota         int     `json:"quota"`
+	PreviousQuota int     `json:"previous_quota"`
+	RootUserId    int     `json:"root_user_id,string"`
+}
+
+// rootWalletQuotaFromChannelBalances sums usable channel balances and converts
+// them to wallet quota. Multi-key channels cannot query upstream balance and
+// negative balances are excluded; an empty result is an error so a failed
+// query never wipes the root wallet.
+func rootWalletQuotaFromChannelBalances(channels []model.Channel) (int, float64, int, error) {
+	total := decimal.Zero
+	included := 0
+	for _, channel := range channels {
+		if channel.ChannelInfo.IsMultiKey {
+			continue
+		}
+		if math.IsNaN(channel.Balance) || math.IsInf(channel.Balance, 0) || channel.Balance < 0 {
+			continue
+		}
+		total = total.Add(decimal.NewFromFloat(channel.Balance))
+		included++
+	}
+	if included == 0 {
+		return 0, 0, 0, errors.New("no valid channel balance available")
+	}
+	quota, err := common.WalletQuotaFromDecimalStrict(total.Mul(decimal.NewFromFloat(common.QuotaPerUnit)))
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	return quota, total.InexactFloat64(), included, nil
+}
+
+// SyncRootWalletFromChannelBalance replaces the root wallet quota with the sum
+// of enabled channel balances refreshed within the last 24 hours.
+func SyncRootWalletFromChannelBalance(c *gin.Context) {
+	cutoff := common.GetTimestamp() - rootWalletSyncWindowSeconds
+	var channels []model.Channel
+	err := model.DB.Select("id", "balance", "balance_updated_time", "channel_info").
+		Where("status = ? AND balance_updated_time >= ?", common.ChannelStatusEnabled, cutoff).
+		Find(&channels).Error
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	quota, total, count, err := rootWalletQuotaFromChannelBalances(channels)
+	if err != nil {
+		common.ApiErrorMsg(c, err.Error())
+		return
+	}
+	var root model.User
+	if err := model.DB.Where("role = ?", common.RoleRootUser).Order("id asc").First(&root).Error; err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	previous := root.Quota
+	if err := model.SetUserQuota(root.Id, quota); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	recordManageAudit(c, "channel.balance_sync_root", map[string]any{
+		"channel_count":  count,
+		"total_balance":  total,
+		"previous_quota": previous,
+		"quota":          quota,
+		"target_user_id": root.Id,
+	})
+	common.ApiSuccess(c, rootWalletSyncResult{
+		ChannelCount:  count,
+		TotalBalance:  total,
+		Quota:         quota,
+		PreviousQuota: previous,
+		RootUserId:    root.Id,
+	})
 }
 
 func updateAllChannelsBalance() error {

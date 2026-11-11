@@ -215,10 +215,10 @@ export function useRedemptionsColumns(): ColumnDef<Redemption>[] {
       header: t('Redeemed By'),
       meta: { mobileHidden: true },
       cell: ({ row }) => {
-        const userId = row.getValue('used_user_id') as number
+        const userId = row.getValue('used_user_id') as string
         const redemption = row.original
 
-        if (userId === 0) {
+        if (userId === '0') {
           return <span className='text-muted-foreground text-sm'>-</span>
         }
 

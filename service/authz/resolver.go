@@ -6,9 +6,10 @@ import "github.com/casbin/casbin/v2"
 
 // Can reports whether the subject may perform the permission. A superuser role
 // short-circuits to allow. Otherwise a per-user override wins, then the union of
-// the subject's role baselines applies.
-func Can(userID int, systemRole int, permission Permission) bool {
-	roles := resolveSubjectRoles(userID, systemRole)
+// the subject's role baselines applies. platformRole is the caller's platform
+// identity (users.role), not their organizational position.
+func Can(userID int, platformRole int, permission Permission) bool {
+	roles := resolveSubjectRoles(userID, platformRole)
 	if len(roles) == 0 {
 		return false
 	}
@@ -35,12 +36,12 @@ func Can(userID int, systemRole int, permission Permission) bool {
 }
 
 // Capabilities returns the full resource/action matrix the subject is allowed.
-func Capabilities(userID int, systemRole int) PermissionsMap {
+func Capabilities(userID int, platformRole int) PermissionsMap {
 	result := make(PermissionsMap, len(registry))
 	for _, resource := range registry {
 		actions := make(map[string]bool, len(resource.Actions))
 		for _, action := range resource.Actions {
-			actions[action.Action] = Can(userID, systemRole, Permission{
+			actions[action.Action] = Can(userID, platformRole, Permission{
 				Resource: resource.Resource,
 				Action:   action.Action,
 			})

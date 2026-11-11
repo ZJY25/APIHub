@@ -375,6 +375,12 @@ func migrateDB() error {
 		&SystemTaskLock{},
 		&CasbinRule{},
 		&AuthzRole{},
+		&UserRole{},
+		&Department{},
+		&Team{},
+		&Project{},
+		&ProjectMember{},
+		&QuotaAllocation{},
 		&UserAccessToken{},
 	)
 	if err != nil {
@@ -446,7 +452,7 @@ func clickHouseLogCreateTableSQL(ttlDays int) string {
 	return fmt.Sprintf(`
 CREATE TABLE IF NOT EXISTS logs (
 	id Int64 DEFAULT 0,
-	user_id Int32 DEFAULT 0,
+	user_id Int64 DEFAULT 0,
 	created_at Int64 DEFAULT 0,
 	type Int32 DEFAULT 0,
 	content String DEFAULT '',

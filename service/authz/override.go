@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/casbin/casbin/v2"
 	"gorm.io/gorm"
@@ -99,9 +98,24 @@ func ClearUserAuthorizationInTx(tx *gorm.DB, userID int) error {
 }
 
 // ExplicitUserPermissions returns the effective permission matrix for the
-// managed role plus any per-user overrides.
+// managed role plus any per-user overrides. The managed role is the highest
+// non-superuser role: superuser baselines cannot be narrowed, so they are not
+// a meaningful editing baseline.
 func ExplicitUserPermissions(userID int) PermissionsMap {
-	return Capabilities(userID, common.RoleAdminUser)
+	grants := roleGrants(RoleSpec{Key: managedRoleKey})
+	e := currentEnforcer()
+	if e == nil {
+		return grants
+	}
+	for resource, actions := range grants {
+		for action := range actions {
+			permission := Permission{Resource: resource, Action: action}
+			if effect, ok := explicitSubjectEffect(e, UserSubject(userID), permission); ok {
+				actions[action] = effect == EffectAllow
+			}
+		}
+	}
+	return grants
 }
 
 // ExplicitUserOverrides returns only the per-user override entries.

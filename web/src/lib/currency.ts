@@ -521,7 +521,9 @@ export function formatQuotaWithCurrency(
 
   const { config } = getCurrencyDisplay()
   const amountUSD = quota / config.quotaPerUnit
-  return formatCurrencyFromUSD(amountUSD, options)
+  // Quota is a balance: default to two fractional digits unless the caller
+  // explicitly asks for another precision (for example usage-cost details).
+  return formatCurrencyFromUSD(amountUSD, { digitsSmall: 2, ...options })
 }
 
 /**

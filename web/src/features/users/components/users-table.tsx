@@ -17,7 +17,6 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { getRouteApi } from '@tanstack/react-router'
 import type { OnChangeFn, SortingState } from '@tanstack/react-table'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,13 +28,13 @@ import {
   useDataTable,
 } from '@/components/data-table'
 import { useMediaQuery } from '@/hooks'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
 import {
-  createServerError,
-  requireServerSuccess,
-} from '@/lib/server-error-message'
+  useTableUrlState,
+  type NavigateFn,
+} from '@/hooks/use-table-url-state'
+import { createServerError } from '@/lib/server-error-message'
 
-import { getGroups, getUsers, searchUsers } from '../api'
+import { getUsers, searchUsers } from '../api'
 import {
   USER_STATUS,
   getUserStatusOptions,
@@ -47,13 +46,10 @@ import { DataTableBulkActions } from './data-table-bulk-actions'
 import { useUsersColumns } from './users-columns'
 import { useUsers } from './users-provider'
 
-const route = getRouteApi('/_authenticated/users/')
-
 const USER_SORTABLE_COLUMNS = new Set<UserSortBy>([
   'id',
   'username',
   'quota',
-  'group',
   'created_at',
   'last_login_at',
 ])
@@ -62,12 +58,36 @@ function isDisabledUserRow(user: User) {
   return isUserDeleted(user) || user.status === USER_STATUS.DISABLED
 }
 
-export function UsersTable() {
+function firstSearchValue(
+  search: Record<string, unknown>,
+  key: string
+): string {
+  const value = search[key]
+  if (!Array.isArray(value) || value.length === 0) return ''
+  return String(value[0] ?? '')
+}
+
+interface UsersTableProps {
+  /** Current route search state; owned by the page so the tree can drive it. */
+  search: Record<string, unknown>
+  navigate: NavigateFn
+  /** Render the Role column from organizational placement instead of platform identity. */
+  organizationIdentity?: boolean
+  /** Hide the user id column, for example where snowflake ids are too wide. */
+  hideUserId?: boolean
+}
+
+export function UsersTable(props: UsersTableProps) {
   const { t } = useTranslation()
-  const columns = useUsersColumns()
+  const columns = useUsersColumns({
+    organizationIdentity: props.organizationIdentity,
+    hideUserId: props.hideUserId,
+  })
   const { refreshTrigger } = useUsers()
   const isMobile = useMediaQuery('(max-width: 640px)')
   const [sorting, setSorting] = useState<SortingState>([])
+  const departmentId = firstSearchValue(props.search, 'department')
+  const teamId = firstSearchValue(props.search, 'team')
 
   const {
     globalFilter,
@@ -78,15 +98,16 @@ export function UsersTable() {
     onPaginationChange,
     ensurePageInRange,
   } = useTableUrlState({
-    search: route.useSearch(),
-    navigate: route.useNavigate(),
+    search: props.search,
+    navigate: props.navigate,
     pagination: { defaultPage: 1, defaultPageSize: isMobile ? 10 : 20 },
     globalFilter: { enabled: true, key: 'filter' },
-    columnFilters: [
-      { columnId: 'status', searchKey: 'status', type: 'array' },
-      { columnId: 'role', searchKey: 'role', type: 'array' },
-      { columnId: 'group', searchKey: 'group', type: 'array' },
-    ],
+    columnFilters: props.organizationIdentity
+      ? [{ columnId: 'status', searchKey: 'status', type: 'array' }]
+      : [
+          { columnId: 'status', searchKey: 'status', type: 'array' },
+          { columnId: 'role', searchKey: 'role', type: 'array' },
+        ],
   })
   const statusFilter =
     (columnFilters.find((filter) => filter.id === 'status')?.value as
@@ -96,16 +117,6 @@ export function UsersTable() {
     (columnFilters.find((filter) => filter.id === 'role')?.value as
       | string[]
       | undefined) ?? []
-  const groupFilter =
-    (columnFilters.find((filter) => filter.id === 'group')?.value as
-      | string[]
-      | undefined) ?? []
-
-  const { data: groupsData } = useQuery({
-    queryKey: ['groups'],
-    queryFn: async () => requireServerSuccess(await getGroups()),
-    staleTime: 5 * 60 * 1000,
-  })
 
   const sortParams = useMemo(() => {
     const activeSort = sorting[0]
@@ -138,16 +149,15 @@ export function UsersTable() {
       globalFilter,
       statusFilter,
       roleFilter,
-      groupFilter,
+      departmentId,
+      teamId,
       sortParams,
       refreshTrigger,
     ],
     queryFn: async () => {
       const hasFilter = globalFilter?.trim()
-      const hasColumnFilter =
-        statusFilter.length > 0 ||
-        roleFilter.length > 0 ||
-        groupFilter.length > 0
+      const hasColumnFilter = statusFilter.length > 0 || roleFilter.length > 0
+      const hasScope = departmentId !== '' || teamId !== ''
       const params = {
         p: pagination.pageIndex + 1,
         page_size: pagination.pageSize,
@@ -155,13 +165,14 @@ export function UsersTable() {
       }
 
       const result =
-        hasFilter || hasColumnFilter
+        hasFilter || hasColumnFilter || hasScope
           ? await searchUsers({
               ...params,
               keyword: globalFilter,
               status: statusFilter[0] ?? '',
               role: roleFilter[0] ?? '',
-              group: groupFilter[0] ?? '',
+              department_id: departmentId,
+              team_id: teamId,
             })
           : await getUsers(params)
 
@@ -236,21 +247,16 @@ export function UsersTable() {
             options: getUserStatusOptions(t),
             singleSelect: true,
           },
-          {
-            columnId: 'role',
-            title: t('Role'),
-            options: getUserRoleOptions(t),
-            singleSelect: true,
-          },
-          {
-            columnId: 'group',
-            title: t('User Group'),
-            options: (groupsData?.data ?? []).map((group) => ({
-              label: group,
-              value: group,
-            })),
-            singleSelect: true,
-          },
+          ...(props.organizationIdentity
+            ? []
+            : [
+                {
+                  columnId: 'role',
+                  title: t('Role'),
+                  options: getUserRoleOptions(t),
+                  singleSelect: true,
+                },
+              ]),
         ],
       }}
       getRowClassName={(row, { isMobile }) => {

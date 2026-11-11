@@ -77,13 +77,13 @@ func resolveUserSortOptions(sortOptions []UserSortOptions) UserSortOptions {
 // User if you add sensitive fields, don't forget to clean them in setupLogin function.
 // Otherwise, the sensitive information will be saved on local storage in plain text!
 type User struct {
-	Id                   int                        `json:"id"`
+	Id                   int                        `json:"id,string" gorm:"primaryKey;autoIncrement:false;type:bigint"`
 	Username             string                     `json:"username" gorm:"unique;index" validate:"max=20"`
 	Password             string                     `json:"password" gorm:"not null;" validate:"min=8,max=128"`
 	HasPassword          bool                       `json:"-" gorm:"-:all"`
 	OriginalPassword     string                     `json:"original_password" gorm:"-:all"` // this field is only for Password change verification, don't save it to database!
 	DisplayName          string                     `json:"display_name" gorm:"index" validate:"max=20"`
-	Role                 int                        `json:"role" gorm:"type:int;default:1"`   // admin, common
+	Role                 int                        `json:"role" gorm:"type:int;default:1"`   // platform identity (guest/common/admin/root); organizational placement uses org_level
 	Status               int                        `json:"status" gorm:"type:int;default:1"` // enabled, disabled
 	Email                string                     `json:"email" gorm:"index" validate:"max=50"`
 	GitHubId             string                     `json:"github_id" gorm:"column:github_id;index"`
@@ -102,11 +102,14 @@ type User struct {
 	AffCount             int                        `json:"aff_count" gorm:"type:int;default:0;column:aff_count"`
 	AffQuota             int                        `json:"aff_quota" gorm:"type:int;default:0;column:aff_quota"`           // 邀请剩余额度
 	AffHistoryQuota      int                        `json:"aff_history_quota" gorm:"type:int;default:0;column:aff_history"` // 邀请历史额度
-	InviterId            int                        `json:"inviter_id" gorm:"type:int;column:inviter_id;index"`
+	InviterId            int                        `json:"inviter_id,string" gorm:"type:bigint;column:inviter_id;index"`
 	DeletedAt            gorm.DeletedAt             `gorm:"index"`
 	LinuxDOId            string                     `json:"linux_do_id" gorm:"column:linux_do_id;index"`
 	Setting              string                     `json:"setting" gorm:"type:text;column:setting"`
 	Remark               string                     `json:"remark,omitempty" gorm:"type:varchar(255)" validate:"max=255"`
+	DepartmentId         int                        `json:"department_id" gorm:"type:int;default:0;index"`
+	TeamId               int                        `json:"team_id" gorm:"type:int;default:0;index"`
+	OrgLevel             string                     `json:"org_level" gorm:"type:varchar(32);default:''"`
 	StripeCustomer       string                     `json:"stripe_customer" gorm:"type:varchar(64);column:stripe_customer;index"`
 	CreatedAt            int64                      `json:"created_at" gorm:"autoCreateTime;column:created_at"`
 	LastLoginAt          int64                      `json:"last_login_at" gorm:"default:0;column:last_login_at"`
@@ -400,7 +403,7 @@ func GetMaxUserId() int {
 	return user.Id
 }
 
-func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (users []*User, total int64, err error) {
+func GetAllUsers(pageInfo *common.PageInfo, scope func(*gorm.DB) *gorm.DB, sortOptions ...UserSortOptions) (users []*User, total int64, err error) {
 	// Start transaction
 	tx := DB.Begin()
 	if tx.Error != nil {
@@ -412,8 +415,13 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 		}
 	}()
 
+	query := tx.Unscoped().Model(&User{})
+	if scope != nil {
+		query = scope(query)
+	}
+
 	// Get total count within transaction
-	err = tx.Unscoped().Model(&User{}).Count(&total).Error
+	err = query.Count(&total).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
@@ -421,7 +429,7 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 
 	// Get paginated users within same transaction
 	order := resolveUserSortOptions(sortOptions)
-	err = order.Apply(tx.Unscoped()).Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Omit("password", "access_token").Find(&users).Error
+	err = order.Apply(query).Limit(pageInfo.GetPageSize()).Offset(pageInfo.GetStartIdx()).Omit("password", "access_token").Find(&users).Error
 	if err != nil {
 		tx.Rollback()
 		return nil, 0, err
@@ -435,7 +443,24 @@ func GetAllUsers(pageInfo *common.PageInfo, sortOptions ...UserSortOptions) (use
 	return users, total, nil
 }
 
-func SearchUsers(keyword string, group string, role *int, status *int, startIdx int, num int, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+type UserSearchFilter struct {
+	Keyword      string
+	Group        string
+	Role         *int
+	Status       *int
+	DepartmentId int
+	TeamId       int
+	// DepartmentFilterSet and TeamFilterSet distinguish "no filter" from the
+	// explicit value 0, which selects the unassigned members of an organization.
+	DepartmentFilterSet bool
+	TeamFilterSet       bool
+}
+
+func SearchUsers(filter UserSearchFilter, startIdx int, num int, scope func(*gorm.DB) *gorm.DB, sortOptions ...UserSortOptions) ([]*User, int64, error) {
+	keyword := filter.Keyword
+	group := filter.Group
+	role := filter.Role
+	status := filter.Status
 	var users []*User
 	var total int64
 	var err error
@@ -453,6 +478,9 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 
 	// 构建基础查询
 	query := tx.Unscoped().Model(&User{})
+	if scope != nil {
+		query = scope(query)
+	}
 
 	// 构建搜索条件
 	likeCondition := "username LIKE ? OR email LIKE ? OR display_name LIKE ?"
@@ -472,6 +500,12 @@ func SearchUsers(keyword string, group string, role *int, status *int, startIdx 
 	}
 	if role != nil {
 		query = query.Where("role = ?", *role)
+	}
+	if filter.DepartmentFilterSet {
+		query = query.Where("department_id = ?", filter.DepartmentId)
+	}
+	if filter.TeamFilterSet {
+		query = query.Where("team_id = ?", filter.TeamId)
 	}
 	if status != nil {
 		if *status == -1 {
@@ -530,6 +564,7 @@ func GetSelfUserById(id int) (*User, error) {
 	}
 	err := DB.Model(&User{}).Select([]string{
 		"id", "username", "display_name", "role", "status", "email",
+		"org_level", "department_id", "team_id",
 		"github_id", "discord_id", "oidc_id", "wechat_id", "telegram_id",
 		"group", "quota", "used_quota", "request_count", "aff_code", "aff_count",
 		"aff_quota", "aff_history", "inviter_id", "linux_do_id", "setting",
@@ -619,6 +654,21 @@ func (user *User) TransferAffQuotaToQuota(quota int) error {
 
 	// 提交事务
 	return tx.Commit().Error
+}
+
+// BeforeCreate assigns a snowflake id to every new user. The users table no
+// longer uses database auto-increment, so every creation path (registration,
+// OAuth sign-up, admin creation, root bootstrap) shares this single source.
+func (user *User) BeforeCreate(_ *gorm.DB) error {
+	if user.Id != 0 {
+		return nil
+	}
+	id, err := common.NewUserID()
+	if err != nil {
+		return err
+	}
+	user.Id = int(id)
+	return nil
 }
 
 func (user *User) prepareForInsert(tx *gorm.DB) error {
@@ -1418,6 +1468,19 @@ func DeltaUpdateUserQuota(id int, delta int) (err error) {
 	} else {
 		return DecreaseUserQuota(id, -delta, false)
 	}
+}
+
+// SetUserQuota replaces a user's wallet quota and drops the cached copy so
+// Redis-backed reserve paths hydrate the new absolute value on the next request.
+func SetUserQuota(id int, quota int) error {
+	result := DB.Model(&User{}).Where("id = ?", id).Update("quota", quota)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return invalidateUserCache(id)
 }
 
 //func GetRootUserEmail() (email string) {

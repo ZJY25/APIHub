@@ -40,6 +40,10 @@ relay.group_upstream_saturated: "目前分組上游負載已飽和，請稍後�
 relay.retry_get_channel_failed: "獲取分組 {{.Group}} 下模型 {{.Model}} 的可用管道失敗（retry）：{{.Error}}"
 relay.retry_no_available_channel: "分組 {{.Group}} 下模型 {{.Model}} 的可用管道不存在（retry）"
 relay.access_token_unsupported: "暫不支援使用 access token"
+org.unit_disabled: "該密鑰所屬的組織單元已停用"
+org.project_closed: "該密鑰所屬的專案已結案"
+org.project_membership_required: "您已不在該密鑰所屬的專案中"
+org.model_not_allowed: "該密鑰無權存取模型 {{.Model}}"
 
 # Emails and the name of the token created at registration
 user.default_token_name: "{{.Username}}的初始令牌"

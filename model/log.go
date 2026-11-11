@@ -56,7 +56,7 @@ func sanitizeClickHouseLikePattern(input string) (string, error) {
 
 type Log struct {
 	Id                int    `json:"id" gorm:"index:idx_created_at_id,priority:2;index:idx_user_id_id,priority:2"`
-	UserId            int    `json:"user_id" gorm:"index;index:idx_user_id_id,priority:1"`
+	UserId            int    `json:"user_id,string" gorm:"type:bigint;index;index:idx_user_id_id,priority:1"`
 	CreatedAt         int64  `json:"created_at" gorm:"bigint;index:idx_created_at_id,priority:1;index:idx_created_at_type"`
 	Type              int    `json:"type" gorm:"index:idx_created_at_type"`
 	Content           string `json:"content"`
@@ -486,6 +486,8 @@ type LogFilter struct {
 	Group             string
 	RequestId         string
 	UpstreamRequestId string
+	// UserIds restricts the result when non-nil; an empty slice matches no rows.
+	UserIds []int
 }
 
 func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
@@ -519,6 +521,13 @@ func (f LogFilter) apply(tx *gorm.DB) (*gorm.DB, error) {
 	}
 	if f.Group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", f.Group)
+	}
+	if f.UserIds != nil {
+		if len(f.UserIds) == 0 {
+			tx = tx.Where("1 = 0")
+		} else {
+			tx = tx.Where("logs.user_id IN ?", f.UserIds)
+		}
 	}
 	return tx, nil
 }

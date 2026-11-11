@@ -63,7 +63,7 @@ import { useUsers } from '../users-provider'
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
-  userId: number | null
+  userId: string | null
   onUnbindSuccess?: () => void
 }
 

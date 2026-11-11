@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -135,6 +136,76 @@ func TestGetDeepSeekBalanceUSD(t *testing.T) {
 			assert.InDelta(t, test.want, balance, 1e-12)
 		})
 	}
+}
+
+func TestRootWalletQuotaFromChannelBalances(t *testing.T) {
+	savedQuotaPerUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = savedQuotaPerUnit })
+
+	quota, total, count, err := rootWalletQuotaFromChannelBalances([]model.Channel{
+		{Balance: 10.25},
+		{Balance: 5.75},
+		{Balance: -3},
+		{Balance: math.NaN()},
+		{Balance: 7, ChannelInfo: model.ChannelInfo{IsMultiKey: true}},
+	})
+	require.NoError(t, err)
+	assert.InDelta(t, 16, total, 1e-9)
+	assert.Equal(t, 2, count)
+	assert.Equal(t, 8_000_000, quota)
+
+	_, _, _, err = rootWalletQuotaFromChannelBalances([]model.Channel{{Balance: -1}})
+	require.EqualError(t, err, "no valid channel balance available")
+}
+
+func TestSyncRootWalletFromChannelBalance(t *testing.T) {
+	setupSub2APIBalanceTest(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.User{}))
+
+	savedQuotaPerUnit := common.QuotaPerUnit
+	common.QuotaPerUnit = 500000
+	t.Cleanup(func() { common.QuotaPerUnit = savedQuotaPerUnit })
+	savedRedisEnabled := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = savedRedisEnabled })
+
+	root := model.User{
+		Username: "root-balance-sync",
+		Role:     common.RoleRootUser,
+		Status:   common.UserStatusEnabled,
+		Quota:    123,
+		AffCode:  "root-balance-sync",
+	}
+	require.NoError(t, model.DB.Create(&root).Error)
+
+	now := common.GetTimestamp()
+	channels := []model.Channel{
+		{Name: "enabled-a", Status: common.ChannelStatusEnabled, Balance: 10.25, BalanceUpdatedTime: now},
+		{Name: "enabled-b", Status: common.ChannelStatusEnabled, Balance: 5.75, BalanceUpdatedTime: now},
+		{Name: "disabled", Status: common.ChannelStatusManuallyDisabled, Balance: 100, BalanceUpdatedTime: now},
+		{Name: "stale", Status: common.ChannelStatusEnabled, Balance: 50, BalanceUpdatedTime: now - rootWalletSyncWindowSeconds - 1},
+		{Name: "negative", Status: common.ChannelStatusEnabled, Balance: -3, BalanceUpdatedTime: now},
+		{Name: "multi-key", Status: common.ChannelStatusEnabled, Balance: 7, BalanceUpdatedTime: now, ChannelInfo: model.ChannelInfo{IsMultiKey: true}},
+	}
+	for i := range channels {
+		require.NoError(t, model.DB.Create(&channels[i]).Error)
+	}
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/channel/balance/sync_root", nil)
+	c.Set("id", root.Id)
+	c.Set("role", common.RoleRootUser)
+	c.Set("username", root.Username)
+	SyncRootWalletFromChannelBalance(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code)
+	var updated model.User
+	require.NoError(t, model.DB.First(&updated, root.Id).Error)
+	assert.Equal(t, 8_000_000, updated.Quota)
+	assert.Contains(t, recorder.Body.String(), `"channel_count":2`)
+	assert.Contains(t, recorder.Body.String(), `"total_balance":16`)
 }
 
 func TestUpdateChannelNewAPIBalanceUsesTheSmallerRemainingQuota(t *testing.T) {

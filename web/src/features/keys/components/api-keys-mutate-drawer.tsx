@@ -750,6 +750,34 @@ export function ApiKeysMutateDrawer({
 
                     <FormField
                       control={form.control}
+                      name='project_id'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('Project ID')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              type='number'
+                              min={0}
+                              value={field.value ?? 0}
+                              onChange={(event) =>
+                                field.onChange(
+                                  Number.parseInt(event.target.value, 10) || 0
+                                )
+                              }
+                            />
+                          </FormControl>
+                          <FormDescription>
+                            {t(
+                              'Bind this key to an organization project (0 for a personal key). The organization snapshot is compiled when the key is saved.'
+                            )}
+                          </FormDescription>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+
+                    <FormField
+                      control={form.control}
                       name='allow_user_quota_query'
                       render={({ field }) => (
                         <FormItem className={sideDrawerSwitchItemClassName()}>

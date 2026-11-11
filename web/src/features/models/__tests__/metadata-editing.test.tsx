@@ -60,7 +60,7 @@ afterEach(() => {
 })
 
 function renderModelActions(currentModel: Model = model, role = 100) {
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role })
+  useAuthStore.getState().auth.setUser({ id: '1', username: 'admin', role })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -304,7 +304,7 @@ describe('metadata editing', () => {
     async ({ response }) => {
       useAuthStore
         .getState()
-        .auth.setUser({ id: 2, username: 'admin', role: 10 })
+        .auth.setUser({ id: '2', username: 'admin', role: 10 })
       vi.spyOn(api, 'get').mockResolvedValue({
         data: { success: true, data: { items: [] } },
       })
@@ -459,7 +459,7 @@ describe('metadata editing', () => {
   )
 
   it('allows an administrator to save metadata without loading or changing system pricing', async () => {
-    useAuthStore.getState().auth.setUser({ id: 2, username: 'admin', role: 10 })
+    useAuthStore.getState().auth.setUser({ id: '2', username: 'admin', role: 10 })
     const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
       if (url === '/api/models/7') {
         return { data: { success: true, data: model } }
@@ -538,7 +538,7 @@ describe('metadata editing', () => {
     })
   })
   it('keeps metadata drafts while saving pricing independently and preserves the price draft across tabs', async () => {
-    useAuthStore.getState().auth.setUser({ id: 1, username: 'root', role: 100 })
+    useAuthStore.getState().auth.setUser({ id: '1', username: 'root', role: 100 })
     let version = 'v1'
     let storedPrice = 1.5
     const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {

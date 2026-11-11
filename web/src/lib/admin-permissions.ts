@@ -39,7 +39,8 @@ export const ADMIN_PERMISSION_ACTIONS = {
 } as const
 
 // The role whose baseline grants are used as defaults in the permission editor.
-export const ADMIN_ROLE_KEY = 'admin'
+// Superuser roles cannot be narrowed, so the highest non-superuser role is used.
+export const ADMIN_ROLE_KEY = 'ops'
 
 // The permission catalog (resources, actions, labels and role baselines) is owned
 // by the backend authz package and fetched from GET /api/authz/catalog. It is

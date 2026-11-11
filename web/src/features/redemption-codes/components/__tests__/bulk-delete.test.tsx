@@ -36,7 +36,7 @@ import { RedemptionsProvider, useRedemptions } from '../redemptions-provider'
 
 const codes: Redemption[] = [11, 22, 33].map((id) => ({
   id,
-  user_id: 1,
+  user_id: '1',
   name: `code-${id}`,
   key: `key-${id}`,
   status: 1,
@@ -44,7 +44,7 @@ const codes: Redemption[] = [11, 22, 33].map((id) => ({
   created_time: 1,
   redeemed_time: 0,
   expired_time: 0,
-  used_user_id: 0,
+  used_user_id: '0',
 }))
 const columns = [{ accessorKey: 'name' }]
 const clients: QueryClient[] = []

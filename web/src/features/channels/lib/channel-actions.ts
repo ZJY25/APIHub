@@ -20,8 +20,10 @@ import type { QueryClient } from '@tanstack/react-query'
 import i18next from 'i18next'
 import { toast } from 'sonner'
 
+import { formatQuota } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { getServerMessage } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   copyChannel,
@@ -39,6 +41,7 @@ import {
   editTagChannels,
   testAllChannels,
   updateAllChannelsBalance,
+  syncRootWalletFromChannelBalance,
 } from '../api'
 import { CHANNEL_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import type { ChannelTestResponse, CopyChannelParams } from '../types'
@@ -678,5 +681,34 @@ export async function handleUpdateAllBalances(
     }
   } catch (error) {
     handleServerError(error, i18next.t('Failed to update all balances'))
+  }
+}
+
+/**
+ * Replace the root wallet quota with the sum of usable channel balances.
+ */
+export async function handleSyncRootWallet(
+  queryClient?: QueryClient
+): Promise<void> {
+  try {
+    const response = await syncRootWalletFromChannelBalance()
+    if (response.success) {
+      const quota = response.data?.quota ?? 0
+      const user = useAuthStore.getState().auth.user
+      if (user && response.data?.root_user_id === user.id) {
+        useAuthStore.getState().auth.setUser({ ...user, quota })
+      }
+      toast.success(
+        i18next.t('Root wallet synced: {{quota}} ({{count}} channels)', {
+          quota: formatQuota(quota),
+          count: response.data?.channel_count ?? 0,
+        })
+      )
+      queryClient?.invalidateQueries({ queryKey: channelsQueryKeys.lists() })
+    } else {
+      handleServerError(response, i18next.t('Failed to sync root wallet'))
+    }
+  } catch (error) {
+    handleServerError(error, i18next.t('Failed to sync root wallet'))
   }
 }

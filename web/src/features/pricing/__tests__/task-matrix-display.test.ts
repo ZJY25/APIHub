@@ -18,7 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import assert from 'node:assert/strict'
 
-import { describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test } from 'vitest'
+
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { parseTaskTiersFromExpr } from '../lib/billing-expr'
 import { evaluateBillingExpression } from '../lib/billing-expression/runtime'
@@ -28,6 +33,16 @@ import {
   getTaskPricingDisplayTiers,
 } from '../lib/task-matrix-display'
 import type { BillingUsageSchema } from '../types'
+
+const USD_CURRENCY_CONFIG = {
+  ...DEFAULT_CURRENCY_CONFIG,
+  quotaDisplayType: 'USD' as const,
+  usdExchangeRate: 1,
+}
+
+beforeEach(() => {
+  useSystemConfigStore.getState().setConfig({ currency: USD_CURRENCY_CONFIG })
+})
 
 const resolutionSchema: BillingUsageSchema = {
   seconds: { type: 'number', unit: 'second' },

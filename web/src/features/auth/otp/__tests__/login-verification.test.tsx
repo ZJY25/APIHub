@@ -39,7 +39,7 @@ const bundle: AuthBundle = {
   access_token: 'completed-login',
   token_type: 'Bearer',
   access_expires_at: 9999999999,
-  user: { id: 42, username: 'verified-user', role: 1 },
+  user: { id: '42', username: 'verified-user', role: 1 },
   session: {
     sid: 'verified-session',
     current: true,
@@ -173,7 +173,7 @@ it('accepts a completed Passkey login without opening another verification dialo
   await waitFor(() =>
     expect(router.state.location.href).toBe('/pricing?view=grid')
   )
-  expect(useAuthStore.getState().auth.user?.id).toBe(42)
+  expect(useAuthStore.getState().auth.user?.id).toBe('42')
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(post).not.toHaveBeenCalled()
 })
@@ -199,7 +199,7 @@ it('writes authentication only after verification and preserves the original des
   await waitFor(() =>
     expect(router.state.location.href).toBe('/pricing?view=grid')
   )
-  expect(useAuthStore.getState().auth.user?.id).toBe(42)
+  expect(useAuthStore.getState().auth.user?.id).toBe('42')
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
@@ -233,7 +233,7 @@ it.each(['unmount', 'account switch'] as const)(
       } else {
         useAuthStore.getState().auth.setBundle({
           ...bundle,
-          user: { ...bundle.user, id: 99 },
+          user: { ...bundle.user, id: '99' },
           session: { ...bundle.session, sid: 'other-session' },
         })
       }
@@ -244,7 +244,7 @@ it.each(['unmount', 'account switch'] as const)(
       await pending.promise
     })
     expect(useAuthStore.getState().auth.user?.id).toBe(
-      change === 'account switch' ? 99 : undefined
+      change === 'account switch' ? '99' : undefined
     )
     expect(useAuthStore.getState().auth.pendingLoginVerification).toBeNull()
   }

@@ -136,7 +136,7 @@ describe('Passkey domain compatibility', () => {
       access_token: 'login-access',
       token_type: 'Bearer',
       access_expires_at: 4102444800,
-      user: { id: 7, username: 'user', role: 1 },
+      user: { id: '7', username: 'user', role: 1 },
       session: {
         sid: 'login-session',
         current: true,

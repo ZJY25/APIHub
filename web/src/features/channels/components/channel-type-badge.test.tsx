@@ -42,7 +42,7 @@ beforeEach(() => {
   useAuthStore.setState({
     auth: {
       ...originalAuth,
-      user: { id: 1, username: 'root', role: ROLE.SUPER_ADMIN },
+      user: { id: '1', username: 'root', role: ROLE.SUPER_ADMIN },
     },
   })
   vi.mocked(getTaskPluginOptions).mockReset()
@@ -83,7 +83,7 @@ test('does not request plugin metadata without bind permission', () => {
   useAuthStore.setState({
     auth: {
       ...originalAuth,
-      user: { id: 2, username: 'admin', role: ROLE.ADMIN },
+      user: { id: '2', username: 'admin', role: ROLE.ADMIN },
     },
   })
   render(<ChannelTypeHarness pluginKey='incho' />)

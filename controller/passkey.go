@@ -432,8 +432,7 @@ func AdminResetPasskey(c *gin.Context) {
 		writeSecurityOperationError(c, err)
 		return
 	}
-	myRole := c.GetInt("role")
-	if !canManageTargetRole(myRole, user.Role) {
+	if !canManageUserTarget(c, user) {
 		common.ApiErrorMsg(c, "no permission")
 		return
 	}
@@ -462,7 +461,7 @@ func AdminResetPasskey(c *gin.Context) {
 
 	recordManageAuditFor(c, user.Id, "user.reset_passkey", map[string]any{
 		"username":            user.Username,
-		"id":                  user.Id,
+		"id":                  strconv.Itoa(user.Id),
 		"verification_method": authorization.Method,
 	})
 	common.ApiSuccessT(c, "Passkey reset successfully", nil)

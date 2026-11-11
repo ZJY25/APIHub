@@ -17,7 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestGetTaskPluginOptionsAdminForbiddenRootAllowed(t *testing.T) {
+func TestGetTaskPluginOptionsRequiresSuperuser(t *testing.T) {
 	wasMaster := common.IsMasterNode
 	common.IsMasterNode = true
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
@@ -25,7 +25,7 @@ func TestGetTaskPluginOptionsAdminForbiddenRootAllowed(t *testing.T) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}))
+	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}, &model.UserRole{}))
 	require.NoError(t, authz.Init(db))
 	t.Cleanup(func() { common.IsMasterNode = wasMaster })
 
@@ -36,8 +36,9 @@ func TestGetTaskPluginOptionsAdminForbiddenRootAllowed(t *testing.T) {
 		role       int
 		wantStatus int
 	}{
-		{name: "admin", id: 2, role: common.RoleAdminUser, wantStatus: http.StatusForbidden},
+		{name: "platform admin", id: 2, role: common.RoleAdminUser, wantStatus: http.StatusOK},
 		{name: "root", id: 1, role: common.RoleRootUser, wantStatus: http.StatusOK},
+		{name: "member", id: 3, role: common.RoleCommonUser, wantStatus: http.StatusForbidden},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			recorder := httptest.NewRecorder()

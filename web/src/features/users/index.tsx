@@ -16,9 +16,11 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { SectionPageLayout } from '@/components/layout'
+import type { NavigateFn } from '@/hooks/use-table-url-state'
 
 import { UsersDeleteDialog } from './components/users-delete-dialog'
 import { UsersMutateDrawer } from './components/users-mutate-drawer'
@@ -26,19 +28,53 @@ import { UsersPrimaryButtons } from './components/users-primary-buttons'
 import { UsersProvider, useUsers } from './components/users-provider'
 import { UsersTable } from './components/users-table'
 
-function UsersContent() {
+interface UsersContentProps {
+  search: Record<string, unknown>
+  navigate: NavigateFn
+  sidebar?: ReactNode
+  title?: string
+  /** Render the Role column from organizational placement instead of platform identity. */
+  organizationIdentity?: boolean
+  /** Hide the user id column, for example where snowflake ids are too wide. */
+  hideUserId?: boolean
+}
+
+function UsersContent(props: UsersContentProps) {
   const { t } = useTranslation()
   const { open, setOpen, currentRow } = useUsers()
 
   return (
     <>
       <SectionPageLayout fixedContent>
-        <SectionPageLayout.Title>{t('Users')}</SectionPageLayout.Title>
+        <SectionPageLayout.Title>
+          {props.title ?? t('Users')}
+        </SectionPageLayout.Title>
         <SectionPageLayout.Actions>
           <UsersPrimaryButtons />
         </SectionPageLayout.Actions>
         <SectionPageLayout.Content>
-          <UsersTable />
+          {props.sidebar ? (
+            <div className='flex h-full min-h-0 gap-3'>
+              <aside className='w-64 shrink-0 overflow-auto rounded-lg border p-2'>
+                {props.sidebar}
+              </aside>
+              <div className='min-w-0 flex-1'>
+                <UsersTable
+                  search={props.search}
+                  navigate={props.navigate}
+                  organizationIdentity={props.organizationIdentity}
+                  hideUserId={props.hideUserId}
+                />
+              </div>
+            </div>
+          ) : (
+            <UsersTable
+              search={props.search}
+              navigate={props.navigate}
+              organizationIdentity={props.organizationIdentity}
+              hideUserId={props.hideUserId}
+            />
+          )}
         </SectionPageLayout.Content>
       </SectionPageLayout>
 
@@ -52,10 +88,10 @@ function UsersContent() {
   )
 }
 
-export function Users() {
+export function Users(props: UsersContentProps) {
   return (
     <UsersProvider>
-      <UsersContent />
+      <UsersContent {...props} />
     </UsersProvider>
   )
 }

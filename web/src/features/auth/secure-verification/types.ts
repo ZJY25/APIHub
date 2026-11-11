@@ -64,17 +64,17 @@ export type VerificationOperation =
         | 'admin.user.delete'
         | 'admin.user.passkey.reset'
         | 'admin.user.2fa.disable'
-      context: { user_id: number }
+      context: { user_id: string }
     }
   | {
       scope: 'admin.user.manage'
-      context: { user_id: number; action: AdminUserManageAction }
+      context: { user_id: string; action: AdminUserManageAction }
     }
   | {
       scope: 'admin.user.binding.clear'
       context:
-        | { user_id: number; binding_type: string }
-        | { user_id: number; provider_id: number }
+        | { user_id: string; binding_type: string }
+        | { user_id: string; provider_id: number }
     }
   | {
       scope: 'access_token.generate'

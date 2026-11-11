@@ -34,6 +34,11 @@ type BaseNavItem = {
    * `useSidebarView`). Route-level guards still enforce access independently.
    */
   requiredRole?: number
+  /**
+   * Permission required to see this item, checked against the caller's
+   * effective capabilities. Takes effect alongside `requiredRole`.
+   */
+  requiredPermission?: { resource: string; action: string }
 }
 
 /**
@@ -110,14 +115,6 @@ export type SidebarViewParent = {
 }
 
 /**
- * Counts shown next to sidebar entries, already formatted for display
- */
-export type SidebarBadges = {
-  /** Task models whose price needs attention, on the entries leading to model pricing */
-  modelPricing?: string
-}
-
-/**
  * Nested sidebar view configuration
  *
  * A nested view replaces the root navigation when the user enters a
@@ -132,8 +129,8 @@ export type SidebarView = {
   pathPattern: RegExp
   /** Back-navigation descriptor; required for nested views */
   parent: SidebarViewParent
-  /** Nav group builder, called per render with the active translator and badges */
-  getNavGroups: (t: TFunction, badges: SidebarBadges) => NavGroup[]
+  /** Nav group builder, called per render with the active translator */
+  getNavGroups: (t: TFunction) => NavGroup[]
 }
 
 /**

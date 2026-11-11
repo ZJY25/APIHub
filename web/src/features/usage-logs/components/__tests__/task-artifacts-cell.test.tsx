@@ -26,7 +26,7 @@ import { TaskArtifactsCell } from '../task-artifacts'
 function taskLog(overrides: Partial<TaskLog> = {}): TaskLog {
   return {
     id: 1,
-    user_id: 7,
+    user_id: '7',
     platform: 'alibaba',
     task_id: 'task-public',
     action: 'text_to_image',

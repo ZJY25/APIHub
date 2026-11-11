@@ -195,6 +195,10 @@ const (
 	UpstreamRequestIdKey = "X-Upstream-Request-Id"
 )
 
+// Platform identity stored in users.role. It grants access to the platform
+// console (ordinary user, administrator, root) and never expresses the
+// organizational hierarchy; department and team placement lives in
+// users.org_level and is resolved into authz roles.
 const (
 	RoleGuestUser  = 0
 	RoleCommonUser = 1

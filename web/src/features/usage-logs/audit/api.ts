@@ -24,7 +24,7 @@ import { createServerError } from '@/lib/server-error-message'
 
 export interface AuditLog {
   event_id: string
-  user_id: number
+  user_id: string
   username: string
   actor_role: number
   created_at: number

@@ -34,7 +34,7 @@ const bundle: AuthBundle = {
   token_type: 'Bearer',
   access_expires_at: Math.floor(Date.now() / 1000) + 600,
   user: {
-    id: 42,
+    id: '42',
     username: 'test-user',
     role: 1,
   },
@@ -315,7 +315,7 @@ describe('authentication session coordination', () => {
     const nextBundle: AuthBundle = {
       ...bundle,
       access_token: 'next-user-token',
-      user: { id: 84, username: 'next-user', role: 1 },
+      user: { id: '84', username: 'next-user', role: 1 },
       session: { ...bundle.session, sid: 'session-b' },
     }
     useAuthStore.getState().auth.setBundle(nextBundle)

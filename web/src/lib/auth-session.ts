@@ -94,8 +94,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isAuthUser(value: unknown): value is AuthUser {
   if (!isRecord(value)) return false
   return (
-    Number.isInteger(value.id) &&
-    Number(value.id) > 0 &&
+    typeof value.id === 'string' &&
+    /^[0-9]+$/.test(value.id) &&
+    value.id !== '0' &&
     typeof value.username === 'string' &&
     typeof value.role === 'number'
   )

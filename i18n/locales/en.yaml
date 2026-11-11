@@ -39,6 +39,10 @@ relay.group_upstream_saturated: "The upstream of the current group is at capacit
 relay.retry_get_channel_failed: "Failed to get available channel for model {{.Model}} under group {{.Group}} (retry): {{.Error}}"
 relay.retry_no_available_channel: "No available channel for model {{.Model}} under group {{.Group}} (retry)"
 relay.access_token_unsupported: "Access tokens are not supported here"
+org.unit_disabled: "The organization unit this key belongs to has been disabled"
+org.project_closed: "The project this key belongs to has been closed"
+org.project_membership_required: "You are no longer a member of the project this key belongs to"
+org.model_not_allowed: "This key has no access to model {{.Model}}"
 
 # Emails and the name of the token created at registration
 user.default_token_name: "{{.Username}}'s initial token"

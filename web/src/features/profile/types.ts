@@ -38,7 +38,7 @@ export interface UserProfile {
   has_password?: boolean
   permissions?: UserPermissions
   /** User ID */
-  id: number
+  id: string
   /** Username */
   username: string
   /** Display name */
@@ -68,7 +68,7 @@ export interface UserProfile {
   /** Total affiliate quota earned (historical) */
   aff_history_quota: number
   /** Invite user ID */
-  invite_user_id?: number
+  invite_user_id?: string
   /** Account creation timestamp */
   created_time: number
   /** User settings (JSON string) */

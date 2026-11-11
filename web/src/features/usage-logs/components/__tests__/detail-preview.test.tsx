@@ -51,7 +51,7 @@ afterAll(() => vi.unstubAllGlobals())
 function makeLog(other: LogOtherData, type = 2): UsageLog {
   return {
     id: 1,
-    user_id: 1,
+    user_id: '1',
     created_at: 1,
     type,
     content: '',

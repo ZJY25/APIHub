@@ -6,6 +6,7 @@ const (
 	ActionRead           = "read"
 	ActionOperate        = "operate"
 	ActionWrite          = "write"
+	ActionManage         = "manage"
 	ActionSensitiveWrite = "sensitive_write"
 	ActionSecretView     = "secret_view"
 )
@@ -27,19 +28,19 @@ func init() {
 				Action:         ActionRead,
 				LabelKey:       "Read channels",
 				DescriptionKey: "View channel lists and details without secrets.",
-				DefaultRoles:   []string{BuiltInRoleAdmin},
+				DefaultRoles:   []string{BuiltInRolePlatformAdmin, BuiltInRoleOps, BuiltInRoleAuditor},
 			},
 			{
 				Action:         ActionOperate,
 				LabelKey:       "Operate channels",
 				DescriptionKey: "Test channels, refresh balances, and enable/disable individual, batch, or tagged channels.",
-				DefaultRoles:   []string{BuiltInRoleAdmin},
+				DefaultRoles:   []string{BuiltInRolePlatformAdmin, BuiltInRoleOps},
 			},
 			{
 				Action:         ActionWrite,
 				LabelKey:       "Edit channel routing",
 				DescriptionKey: "Edit non-sensitive settings such as models, groups, and routing rules.",
-				DefaultRoles:   []string{BuiltInRoleAdmin},
+				DefaultRoles:   []string{BuiltInRolePlatformAdmin, BuiltInRoleOps},
 			},
 			{
 				Action:         ActionSensitiveWrite,

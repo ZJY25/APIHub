@@ -1,8 +1,13 @@
 package authz
 
 const (
-	BuiltInRoleRoot  = "root"
-	BuiltInRoleAdmin = "admin"
+	BuiltInRoleRoot          = "root"
+	BuiltInRolePlatformAdmin = "platform_admin"
+	BuiltInRoleOps           = "ops"
+	BuiltInRoleAuditor       = "auditor"
+	BuiltInRoleMember        = "member"
+	BuiltInRoleDeptManager   = "dept_manager"
+	BuiltInRoleTeamLead      = "team_lead"
 )
 
 // RoleSpec describes a role. A superuser role is allowed every permission
@@ -26,12 +31,52 @@ var builtInRoles = []RoleSpec{
 		Sort:        0,
 	},
 	{
-		Key:         BuiltInRoleAdmin,
-		Name:        "Admin",
-		Description: "Built-in admin authorization role",
+		Key:         BuiltInRoleOps,
+		Name:        "Operations",
+		Description: "Channel and model maintenance without secret access",
 		BuiltIn:     true,
 		Superuser:   false,
-		Sort:        10,
+		Sort:        20,
+	},
+	{
+		Key:         BuiltInRoleDeptManager,
+		Name:        "Department Manager",
+		Description: "Manages users, logs and usage inside one department",
+		BuiltIn:     true,
+		Superuser:   false,
+		Sort:        25,
+	},
+	{
+		Key:         BuiltInRoleAuditor,
+		Name:        "Auditor",
+		Description: "Read-only access to audit records, logs and channels",
+		BuiltIn:     true,
+		Superuser:   false,
+		Sort:        30,
+	},
+	{
+		Key:         BuiltInRoleTeamLead,
+		Name:        "Team Lead",
+		Description: "Manages the members and logs of one team",
+		BuiltIn:     true,
+		Superuser:   false,
+		Sort:        35,
+	},
+	{
+		Key:         BuiltInRoleMember,
+		Name:        "Member",
+		Description: "Regular developer with access to their own keys and logs",
+		BuiltIn:     true,
+		Superuser:   false,
+		Sort:        40,
+	},
+	{
+		Key:         BuiltInRolePlatformAdmin,
+		Name:        "Platform Admin",
+		Description: "Full platform control, equivalent to the root role",
+		BuiltIn:     true,
+		Superuser:   true,
+		Sort:        50,
 	},
 }
 

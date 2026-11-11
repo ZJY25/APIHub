@@ -21,8 +21,6 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { ActivityTimeCell } from '@/components/activity-time-cell'
-import { BadgeCell } from '@/components/data-table'
-import { GroupBadge } from '@/components/group-badge'
 import { LongText } from '@/components/long-text'
 import { StatusBadge } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
@@ -33,7 +31,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { getCurrencyDisplay } from '@/lib/currency'
-import { formatQuota } from '@/lib/format'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import {
@@ -44,15 +41,30 @@ import {
 } from '../constants'
 import type { User } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
+import { UserOrganizationCell } from './user-organization-cell'
 import { UserQuotaCell } from './user-quota-cell'
 
-export function useUsersColumns(): ColumnDef<User>[] {
+const ORG_LEVEL_LABELS: Record<string, string> = {
+  dept_manager: 'Department Manager',
+  team_lead: 'Team Lead',
+}
+
+interface UsersColumnsOptions {
+  /** Render the Role column from organizational placement, not platform identity. */
+  organizationIdentity?: boolean
+  /** Hide the user id column, for example where snowflake ids are too wide. */
+  hideUserId?: boolean
+}
+
+export function useUsersColumns(
+  options: UsersColumnsOptions = {}
+): ColumnDef<User>[] {
   const { t } = useTranslation()
   const currencyConfig = useSystemConfigStore((state) => state.config.currency)
   const { meta: currency } = getCurrencyDisplay()
   const quotaUnit = currency.kind === 'tokens' ? t('Tokens') : currency.symbol
-  return useMemo<ColumnDef<User>[]>(
-    () => [
+  return useMemo<ColumnDef<User>[]>(() => {
+    const columns: ColumnDef<User>[] = [
       {
         id: 'select',
         header: ({ table }) => (
@@ -195,30 +207,22 @@ export function useUsersColumns(): ColumnDef<User>[] {
         meta: { mobileOrder: 40 },
       },
       {
-        accessorKey: 'group',
-        header: t('User Group'),
-        cell: ({ row }) => {
-          const group = row.getValue('group') as string
-          return (
-            <BadgeCell>
-              <GroupBadge group={group} className='font-normal' />
-            </BadgeCell>
-          )
-        },
-        filterFn: (row, id, value) => {
-          const group = String(
-            row.getValue(id) || t('User Group')
-          ).toLowerCase()
-          const searchValue = String(value).toLowerCase()
-          return group.includes(searchValue)
-        },
-        size: 140,
-        meta: { mobileOrder: 30 },
+        id: 'organization',
+        header: t('Organization'),
+        cell: ({ row }) => <UserOrganizationCell user={row.original} />,
+        enableSorting: false,
+        size: 160,
+        meta: { mobileOrder: 35 },
       },
       {
         accessorKey: 'role',
         header: t('Role'),
         cell: ({ row }) => {
+          if (options.organizationIdentity) {
+            const label =
+              ORG_LEVEL_LABELS[row.original.org_level ?? ''] ?? 'Regular User'
+            return <span className='text-sm'>{t(label)}</span>
+          }
           const roleValue = row.getValue('role') as number
           const roleConfig = USER_ROLES[roleValue as keyof typeof USER_ROLES]
 
@@ -234,45 +238,6 @@ export function useUsersColumns(): ColumnDef<User>[] {
         enableSorting: false,
         size: 120,
         meta: { mobileOrder: 20 },
-      },
-      {
-        id: 'invite_info',
-        header: t('Invite Info'),
-        cell: ({ row }) => {
-          const user = row.original
-          const affCount = user.aff_count || 0
-          const affHistoryQuota = user.aff_history_quota || 0
-          const inviterId = user.inviter_id || 0
-
-          if (affCount === 0 && affHistoryQuota === 0 && inviterId === 0) {
-            return <span className='text-muted-foreground text-sm'>—</span>
-          }
-
-          return (
-            <div
-              data-table-text='secondary'
-              className='min-w-0 space-y-1 text-xs font-normal'
-            >
-              {(affCount > 0 || affHistoryQuota !== 0) && (
-                <LongText>
-                  {t('Invited {{count}} users', { count: affCount })} ·{' '}
-                  {t('Earnings')}:{' '}
-                  <span className='tabular-nums'>
-                    {formatQuota(affHistoryQuota)}
-                  </span>
-                </LongText>
-              )}
-              {inviterId > 0 && (
-                <LongText className='text-muted-foreground'>
-                  {t('Inviter ID: {{id}}', { id: inviterId })}
-                </LongText>
-              )}
-            </div>
-          )
-        },
-        size: 240,
-        enableSorting: false,
-        meta: { mobileHidden: true },
       },
       {
         accessorKey: 'created_at',
@@ -295,9 +260,20 @@ export function useUsersColumns(): ColumnDef<User>[] {
         cell: ({ row }) => <DataTableRowActions row={row} />,
         meta: { pinned: 'right' as const },
       },
-    ],
-    // formatQuota reads the currency configuration from the store.
+    ]
+    if (options.hideUserId) {
+      return columns.filter(
+        (column) => !('accessorKey' in column && column.accessorKey === 'id')
+      )
+    }
+    return columns
+    // quotaUnit and currencyConfig come from the currency configuration store.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t, quotaUnit, currencyConfig]
-  )
+  }, [
+    t,
+    quotaUnit,
+    currencyConfig,
+    options.organizationIdentity,
+    options.hideUserId,
+  ])
 }

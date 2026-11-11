@@ -587,7 +587,7 @@ it.each([10, 100])(
   'role %i defaults to all audit records and can switch both ways',
   async (role) => {
     useAuthStore.getState().auth.setUser({
-      id: 1,
+      id: '1',
       username: 'admin',
       role,
       permissions: { admin_permissions: { audit: { read: role === 10 } } },
@@ -633,7 +633,7 @@ it.each([10, 100])(
 it.each([1, 10])(
   'role %i without an audit grant queries only its own records without scope tabs',
   async (role) => {
-    useAuthStore.getState().auth.setUser({ id: 2, username: 'alice', role })
+    useAuthStore.getState().auth.setUser({ id: '2', username: 'alice', role })
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       data: { success: true, data: { items: [], total: 0 } },
     })
@@ -658,7 +658,7 @@ it.each([1, 10])(
 
 it('clears global records and open details on revocation, falls back to self, and refreshes permissions', async () => {
   const admin = {
-    id: 1,
+    id: '1',
     username: 'admin',
     role: 10,
     permissions: { admin_permissions: { audit: { read: true } } },
@@ -698,7 +698,7 @@ it('clears global records and open details on revocation, falls back to self, an
               ? [
                   {
                     event_id: 'private-event',
-                    user_id: 2,
+                    user_id: '2',
                     username: 'other-account',
                     actor_role: 10,
                     created_at: 1788600600,

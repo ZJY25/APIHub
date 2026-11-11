@@ -20,7 +20,6 @@ import type { TFunction } from 'i18next'
 import {
   Box,
   Route,
-  CreditCard,
   Layout,
   Settings,
   Shield,
@@ -29,7 +28,6 @@ import {
 } from 'lucide-react'
 
 import { getAuthSectionNavItems } from '@/features/system-settings/auth/section-registry.tsx'
-import { getBillingSectionNavItems } from '@/features/system-settings/billing/section-registry.tsx'
 import { getContentSectionNavItems } from '@/features/system-settings/content/section-registry.tsx'
 import { getModelsSectionNavItems } from '@/features/system-settings/models/section-registry.tsx'
 import { getOperationsSectionNavItems } from '@/features/system-settings/operations/section-registry.tsx'
@@ -37,7 +35,7 @@ import { getPolicySectionNavItems } from '@/features/system-settings/request-pol
 import { getSecuritySectionNavItems } from '@/features/system-settings/security/section-registry.tsx'
 import { getSiteSectionNavItems } from '@/features/system-settings/site/section-registry.tsx'
 
-import type { NavGroup, SidebarBadges, SidebarView } from '../types'
+import type { NavGroup, SidebarView } from '../types'
 
 /**
  * Sidebar nav groups for the System Settings nested view.
@@ -45,11 +43,12 @@ import type { NavGroup, SidebarBadges, SidebarView } from '../types'
  * Kept as a single group because the workspace title in the sidebar
  * header already provides top-level context — the inner group label
  * scopes the items as "administration" actions.
+ *
+ * The Billing & Payment module is intentionally not exposed: this
+ * deployment does not sell quota, so its routes stay registered but the
+ * navigation entry is removed from the console.
  */
-function getSystemSettingsNavGroups(
-  t: TFunction,
-  badges: SidebarBadges
-): NavGroup[] {
+function getSystemSettingsNavGroups(t: TFunction): NavGroup[] {
   return [
     {
       id: 'system-administration',
@@ -64,14 +63,6 @@ function getSystemSettingsNavGroups(
           title: t('Authentication'),
           icon: Shield,
           items: getAuthSectionNavItems(t),
-        },
-        {
-          title: t('Billing & Payment'),
-          icon: CreditCard,
-          badge: badges.modelPricing,
-          items: getBillingSectionNavItems(t, {
-            'model-pricing': badges.modelPricing,
-          }),
         },
         {
           title: t('Models'),

@@ -73,24 +73,13 @@ var accessTokenStaticResources = []AccessTokenResource{
 		accessTokenView("View Passkey, two-factor, and sign-in binding status."),
 		accessTokenEdit("Includes changes that require security verification, such as password, two-factor settings, and account deletion."),
 	}},
-	{Resource: "user", LabelKey: "Users", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View users, their sign-in bindings, and permission settings."),
-		accessTokenEdit("Create, edit, disable, and delete users, and reset their security settings."),
-	}},
 	{Resource: "billing", LabelKey: "Billing management", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View all top-up records, subscription plans, and user subscriptions."),
 		accessTokenEdit("Complete top-up orders and manage subscription plans and user subscriptions."),
 	}},
-	{Resource: "model", LabelKey: "Models", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View models and vendors, and preview upstream sync."),
-		accessTokenEdit("Edit models and vendors, and sync them from upstream."),
-	}},
 	{Resource: "deployment", LabelKey: "Deployments", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View deployments and price estimates."),
 		accessTokenEdit("Create, edit, and delete deployments, and test connections."),
-	}},
-	{Resource: "log", LabelKey: "Logs", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View all users' usage logs, statistics, and tasks."),
 	}},
 	{Resource: "redemption", LabelKey: "Redemption codes", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View redemption codes."),
@@ -99,10 +88,6 @@ var accessTokenStaticResources = []AccessTokenResource{
 	{Resource: "group", LabelKey: "Groups", group: AccessTokenGroupAdmin, minRole: common.RoleAdminUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View groups and prefill groups."),
 		accessTokenEdit("Create, edit, and delete prefill groups."),
-	}},
-	{Resource: "option", LabelKey: "System settings", group: AccessTokenGroupSystem, minRole: common.RoleRootUser, Actions: []authz.ActionDefinition{
-		accessTokenView("View system settings, custom OAuth providers, and price sync sources."),
-		accessTokenEdit("Change system settings and custom OAuth providers, and sync prices."),
 	}},
 	{Resource: "plugin", LabelKey: "Task plugins", group: AccessTokenGroupSystem, minRole: common.RoleRootUser, Actions: []authz.ActionDefinition{
 		accessTokenView("View installed task plugins and their settings."),
@@ -219,12 +204,12 @@ func AccessTokenScopeGranted(scopes []string, scope string) bool {
 var accessTokenVerificationScopes = map[string]string{
 	VerificationScopeChannelKeyRead:        AccessTokenScopeOf(authz.ChannelSecretView),
 	VerificationScopeAdminUserCreate:       "user:write",
-	VerificationScopeAdminUserUpdate:       "user:write",
+	VerificationScopeAdminUserUpdate:       "user:manage",
 	VerificationScopeAdminUserDelete:       "user:write",
-	VerificationScopeAdminUserManage:       "user:write",
-	VerificationScopeAdminUserPasskeyReset: "user:write",
-	VerificationScopeAdminUserTwoFADisable: "user:write",
-	VerificationScopeAdminUserBindingClear: "user:write",
+	VerificationScopeAdminUserManage:       "user:manage",
+	VerificationScopeAdminUserPasskeyReset: "user:manage",
+	VerificationScopeAdminUserTwoFADisable: "user:manage",
+	VerificationScopeAdminUserBindingClear: "user:manage",
 	VerificationScopePasskeyRegister:       "account_security:write",
 	VerificationScopePasskeyDelete:         "account_security:write",
 	VerificationScopeTwoFASetup:            "account_security:write",
@@ -267,7 +252,11 @@ func requireAccessTokenVerificationScope(identity AuthIdentity, verificationScop
 		return err
 	}
 	if !AccessTokenScopeGranted(token.GetScopes(), required) {
-		return ErrVerificationForbidden
+		// user:write is the superset token scope for account administration, so
+		// existing administrator tokens keep working after user:manage was added.
+		if required != "user:manage" || !AccessTokenScopeGranted(token.GetScopes(), "user:write") {
+			return ErrVerificationForbidden
+		}
 	}
 	return nil
 }

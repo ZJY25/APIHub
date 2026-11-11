@@ -29,7 +29,7 @@ import { getUserInfo } from '../../api'
 import type { UserInfo } from '../../types'
 
 interface UserInfoDialogProps {
-  userId: number | null
+  userId: string | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }
@@ -53,7 +53,7 @@ export function UserInfoDialog({
   const [isLoading, setIsLoading] = useState(false)
 
   const fetchUserInfo = useCallback(
-    async (id: number) => {
+    async (id: string) => {
       setIsLoading(true)
       try {
         const result = await getUserInfo(id)

@@ -31,7 +31,10 @@ const PAGE_SIZE_STORAGE_KEY = 'page-size'
 
 function getStoredPageSize(): number | undefined {
   try {
-    const n = parseInt(localStorage.getItem(PAGE_SIZE_STORAGE_KEY) ?? '', 10)
+    const n = Number.parseInt(
+      localStorage.getItem(PAGE_SIZE_STORAGE_KEY) ?? '',
+      10
+    )
     return n > 0 ? n : undefined // n > 0 also rejects NaN
   } catch {
     return undefined
@@ -53,6 +56,21 @@ export type NavigateFn = (opts: {
     | ((prev: SearchRecord) => Partial<SearchRecord> | SearchRecord)
   replace?: boolean
 }) => void
+
+/**
+ * Adapts a strongly typed router `useNavigate` to the looser shape the table
+ * helpers use, so a page can drive table URL state from its own route.
+ */
+export function toTableNavigate<TNavigateOptions>(
+  navigate: (opts: TNavigateOptions) => void
+): NavigateFn {
+  return (opts) => {
+    navigate({
+      search: opts.search,
+      replace: opts.replace,
+    } as TNavigateOptions)
+  }
+}
 
 type UseTableUrlStateParams = {
   search: SearchRecord
@@ -221,9 +239,10 @@ export function useTableUrlState(
         patch[cfg.searchKey] =
           value.trim() !== '' ? serialize(value) : undefined
       } else {
-        const value = Array.isArray(found?.value)
-          ? (found!.value as unknown[])
-          : []
+        const value =
+          found && Array.isArray(found.value)
+            ? (found.value as unknown[])
+            : []
         patch[cfg.searchKey] = value.length > 0 ? serialize(value) : undefined
       }
     }

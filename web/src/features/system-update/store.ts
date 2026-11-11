@@ -104,7 +104,7 @@ const updatePreferencesSchema = z.object({
 
 interface SystemUpdatePreferencesStore {
   ignoredVersionsByUserId: Record<string, string[]>
-  setVersionIgnored: (userId: number, tag: string, ignored: boolean) => void
+  setVersionIgnored: (userId: string, tag: string, ignored: boolean) => void
 }
 
 export const useSystemUpdatePreferencesStore =

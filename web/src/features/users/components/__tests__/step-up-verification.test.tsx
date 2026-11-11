@@ -24,6 +24,8 @@ import { useEffect } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import { ROLE } from '@/lib/roles'
+import { useAuthStore } from '@/stores/auth-store'
 
 import type { User } from '../../types'
 import { DataTableRowActions } from '../data-table-row-actions'
@@ -31,7 +33,7 @@ import { UsersDeleteDialog } from '../users-delete-dialog'
 import { UsersProvider, useUsers } from '../users-provider'
 
 const target: User = {
-  id: 2,
+  id: '2',
   username: 'managed-user',
   display_name: 'Managed user',
   role: 1,
@@ -137,7 +139,7 @@ it('deleting a user sends the request only with a single-use proof for that user
     '/api/verify',
     expect.objectContaining({
       scope: 'admin.user.delete',
-      context: { user_id: 2 },
+      context: { user_id: '2' },
     }),
     expect.anything()
   )
@@ -160,6 +162,9 @@ it('cancelling verification leaves the user untouched and returns to the confirm
 })
 
 it('disabling a user from the row menu binds the proof to the user and action', async () => {
+  useAuthStore
+    .getState()
+    .auth.setUser({ id: '1', username: 'operator', role: ROLE.SUPER_ADMIN })
   const proof = mockVerification('admin.user.manage', 'manage-proof')
   const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
     if (url === '/api/verify') return proof
@@ -182,7 +187,7 @@ it('disabling a user from the row menu binds the proof to the user and action', 
   await waitFor(() =>
     expect(post).toHaveBeenCalledWith(
       '/api/user/manage',
-      { id: 2, action: 'disable' },
+      { id: '2', action: 'disable' },
       expect.objectContaining({
         headers: { 'X-Security-Proof': 'manage-proof' },
         singleUseAuthorization: true,
@@ -193,7 +198,7 @@ it('disabling a user from the row menu binds the proof to the user and action', 
     '/api/verify',
     expect.objectContaining({
       scope: 'admin.user.manage',
-      context: { user_id: 2, action: 'disable' },
+      context: { user_id: '2', action: 'disable' },
     }),
     expect.anything()
   )

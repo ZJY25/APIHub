@@ -43,7 +43,7 @@ const userAgent =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/152.0.0.0 Safari/537.36'
 const entry: AuditLog = {
   event_id: 'audit-event-1',
-  user_id: 1,
+  user_id: '1',
   username: 'root',
   actor_role: 100,
   created_at: 1788600600,

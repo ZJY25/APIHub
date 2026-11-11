@@ -78,7 +78,7 @@ beforeEach(() => {
   useSystemUpdatePreferencesStore.setState({ ignoredVersionsByUserId: {} })
   useAuthStore
     .getState()
-    .auth.setUser({ id: 1, username: 'admin', role: ROLE.ADMIN })
+    .auth.setUser({ id: '1', username: 'admin', role: ROLE.ADMIN })
   focusManager.setFocused(true)
   onlineManager.setOnline(true)
   fetchMock.mockReset()
@@ -111,7 +111,7 @@ describe('administrator update entry', () => {
     (role) => {
       useAuthStore
         .getState()
-        .auth.setUser(role === null ? null : { id: 2, username: 'user', role })
+        .auth.setUser(role === null ? null : { id: '2', username: 'user', role })
       render(
         <>
           <SystemUpdateAction />
@@ -127,7 +127,7 @@ describe('administrator update entry', () => {
   test.each([ROLE.ADMIN, ROLE.SUPER_ADMIN])(
     'automatically shows the update indicator for administrator role %s without opening a dialog',
     async (role) => {
-      useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role })
+      useAuthStore.getState().auth.setUser({ id: '1', username: 'admin', role })
       render(<SystemUpdateAction />, { wrapper: Wrapper })
       const button = await screen.findByRole('button', {
         name: 'New version available: v1.0.0-rc.36',
@@ -481,14 +481,14 @@ describe('version notification preferences', () => {
     act(() =>
       useAuthStore
         .getState()
-        .auth.setUser({ id: 2, username: 'other-admin', role: ROLE.ADMIN })
+        .auth.setUser({ id: '2', username: 'other-admin', role: ROLE.ADMIN })
     )
     expect(hook.result.current.shouldNotify).toBe(true)
     act(() => hook.result.current.setIgnored(true))
     act(() =>
       useAuthStore
         .getState()
-        .auth.setUser({ id: 1, username: 'admin', role: ROLE.ADMIN })
+        .auth.setUser({ id: '1', username: 'admin', role: ROLE.ADMIN })
     )
     expect(hook.result.current.isIgnored).toBe(true)
     act(() => hook.result.current.setIgnored(false))
@@ -496,7 +496,7 @@ describe('version notification preferences', () => {
     act(() =>
       useAuthStore
         .getState()
-        .auth.setUser({ id: 2, username: 'other-admin', role: ROLE.ADMIN })
+        .auth.setUser({ id: '2', username: 'other-admin', role: ROLE.ADMIN })
     )
     expect(hook.result.current.isIgnored).toBe(true)
     expect(hook.result.current.shouldNotify).toBe(false)

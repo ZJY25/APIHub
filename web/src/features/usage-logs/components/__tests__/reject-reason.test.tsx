@@ -29,7 +29,7 @@ const queryClients: QueryClient[] = []
 function makeLog(other: LogOtherData): UsageLog {
   return {
     id: 1,
-    user_id: 1,
+    user_id: '1',
     created_at: 1,
     type: 5,
     content: 'request rejected',

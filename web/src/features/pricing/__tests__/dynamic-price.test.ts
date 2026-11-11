@@ -18,7 +18,12 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import assert from 'node:assert/strict'
 
-import { describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test } from 'vitest'
+
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { parseTiersFromExpr } from '../lib/billing-expr'
 import { getBillingModeLabelKey } from '../lib/billing-mode'
@@ -45,6 +50,16 @@ function pricingModel(overrides: Partial<PricingModel>): PricingModel {
     ...overrides,
   }
 }
+
+const USD_CURRENCY_CONFIG = {
+  ...DEFAULT_CURRENCY_CONFIG,
+  quotaDisplayType: 'USD' as const,
+  usdExchangeRate: 1,
+}
+
+beforeEach(() => {
+  useSystemConfigStore.getState().setConfig({ currency: USD_CURRENCY_CONFIG })
+})
 
 const summaryOptions = {
   tokenUnit: 'K' as const,

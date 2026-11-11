@@ -92,7 +92,7 @@ describe('PluginIcon image rendering', () => {
     useAuthStore.setState({
       auth: {
         ...useAuthStore.getState().auth,
-        user: { id: 1, username: 'root', role: ROLE.SUPER_ADMIN },
+        user: { id: '1', username: 'root', role: ROLE.SUPER_ADMIN },
       },
     })
     adapter.mockImplementation(async (config) => ({

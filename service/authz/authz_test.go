@@ -1,6 +1,7 @@
 package authz
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -23,7 +24,7 @@ func newAuthzTestDB(t *testing.T) *gorm.DB {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}))
+	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}, &model.UserRole{}))
 	return db
 }
 
@@ -33,23 +34,30 @@ func TestInitSeedsBuiltInRolesAndPoliciesOnce(t *testing.T) {
 	require.NoError(t, Init(db))
 	require.NoError(t, Init(db))
 
-	// root is a superuser role and is granted everything implicitly, so only the
-	// admin baseline is written as explicit policy rows.
+	// root and platform_admin are superuser roles granted everything implicitly,
+	// so only the non-superuser baselines are written as explicit policy rows.
 	var count int64
 	require.NoError(t, db.Model(&model.CasbinRule{}).Count(&count).Error)
-	assert.Equal(t, int64(len(PermissionsForRole(BuiltInRoleAdmin))), count)
+	expectedPolicies := 0
+	for _, spec := range builtInRoles {
+		if spec.Superuser {
+			continue
+		}
+		expectedPolicies += len(PermissionsForRole(spec.Key))
+	}
+	assert.Equal(t, int64(expectedPolicies), count)
 
 	var roles []model.AuthzRole
 	require.NoError(t, db.Order("sort asc").Find(&roles).Error)
-	require.Len(t, roles, 2)
+	require.Len(t, roles, 7)
 	assert.Equal(t, BuiltInRoleRoot, roles[0].Key)
-	assert.Equal(t, BuiltInRoleAdmin, roles[1].Key)
+	assert.Equal(t, BuiltInRoleOps, roles[1].Key)
 
 	assert.True(t, Can(1, common.RoleRootUser, ChannelSensitiveWrite))
 	assert.True(t, Can(2, common.RoleAdminUser, ChannelRead))
 	assert.True(t, Can(2, common.RoleAdminUser, ChannelOperate))
 	assert.True(t, Can(2, common.RoleAdminUser, ChannelWrite))
-	assert.False(t, Can(2, common.RoleAdminUser, ChannelSensitiveWrite))
+	assert.True(t, Can(2, common.RoleAdminUser, ChannelSensitiveWrite))
 	assert.False(t, Can(3, common.RoleCommonUser, ChannelRead))
 }
 
@@ -64,7 +72,7 @@ func TestInitOnSlaveOnlyLoadsPolicies(t *testing.T) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}))
+	require.NoError(t, db.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}, &model.UserRole{}))
 
 	require.NoError(t, Init(db))
 
@@ -74,7 +82,7 @@ func TestInitOnSlaveOnlyLoadsPolicies(t *testing.T) {
 	var policyCount int64
 	require.NoError(t, db.Model(&model.CasbinRule{}).Count(&policyCount).Error)
 	assert.Equal(t, int64(0), policyCount)
-	assert.False(t, Can(2, common.RoleAdminUser, ChannelRead))
+	assert.False(t, Can(2, common.RoleCommonUser, ChannelRead))
 }
 
 func TestLegacyScopedPoliciesDoNotExpandPermissions(t *testing.T) {
@@ -96,9 +104,9 @@ func TestLegacyScopedPoliciesDoNotExpandPermissions(t *testing.T) {
 				{Ptype: "p", V0: UserSubject(47), V1: "channel", V2: "read", V3: "allow", V5: "own"},
 				{Ptype: "p", V0: UserSubject(48), V1: "channel", V2: "read", V3: "allow", V4: "own"},
 				{Ptype: "p", V0: UserSubject(48), V1: "channel", V2: "read", V3: "allow", V4: "all"},
-				{Ptype: "p", V0: RoleSubject(BuiltInRoleAdmin), V1: "channel", V2: "operate", V3: "allow", V4: "own"},
+				{Ptype: "p", V0: RoleSubject("admin"), V1: "channel", V2: "operate", V3: "allow", V4: "own"},
 				{Ptype: "p", V0: UserSubject(50), V1: "channel", V2: "sensitive_write", V3: "allow"},
-				{Ptype: "g", V0: UserSubject(99), V1: RoleSubject(BuiltInRoleAdmin)},
+				{Ptype: "g", V0: UserSubject(99), V1: RoleSubject("admin")},
 			}
 			require.NoError(t, db.Create(&rules).Error)
 			ids := make([]uint, len(rules))
@@ -108,15 +116,15 @@ func TestLegacyScopedPoliciesDoNotExpandPermissions(t *testing.T) {
 			for range 2 {
 				require.NoError(t, Init(db))
 				require.NoError(t, ReloadPolicy())
-				assert.False(t, Can(42, common.RoleAdminUser, ChannelRead), "own must not fall back to the admin allow baseline")
-				assert.True(t, Can(43, common.RoleAdminUser, ChannelSensitiveWrite))
-				assert.False(t, Can(44, common.RoleAdminUser, ChannelSecretView))
-				assert.True(t, Can(45, common.RoleAdminUser, ChannelRead))
+				assert.False(t, Can(42, common.RoleCommonUser, ChannelRead), "own must not fall back to the role allow baseline")
+				assert.True(t, Can(43, common.RoleCommonUser, ChannelSensitiveWrite))
+				assert.False(t, Can(44, common.RoleCommonUser, ChannelSecretView))
+				assert.True(t, Can(45, common.RoleCommonUser, ChannelRead))
 				for _, userID := range []int{46, 47, 48} {
-					assert.False(t, Can(userID, common.RoleAdminUser, ChannelRead))
+					assert.False(t, Can(userID, common.RoleCommonUser, ChannelRead))
 				}
-				assert.False(t, Can(51, common.RoleAdminUser, ChannelOperate), "reseed must not erase a scoped role restriction")
-				assert.True(t, Can(50, common.RoleAdminUser, ChannelSensitiveWrite))
+				assert.False(t, Can(51, common.RoleCommonUser, ChannelOperate), "reseed must not erase a scoped role restriction")
+				assert.True(t, Can(50, common.RoleCommonUser, ChannelSensitiveWrite))
 				assert.False(t, Can(99, common.RoleCommonUser, ChannelRead))
 				var stored []model.CasbinRule
 				require.NoError(t, db.Where("id IN ?", ids).Order("id").Find(&stored).Error)
@@ -144,8 +152,8 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 		},
 	}))
 
-	assert.True(t, Can(42, common.RoleAdminUser, ChannelSensitiveWrite))
-	assert.False(t, Can(42, common.RoleAdminUser, ChannelWrite))
+	assert.True(t, Can(42, common.RoleCommonUser, ChannelSensitiveWrite))
+	assert.False(t, Can(42, common.RoleCommonUser, ChannelWrite))
 	assert.Equal(t, PermissionsMap{
 		ResourceChannel: {
 			ActionRead:           true,
@@ -153,6 +161,29 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 			ActionWrite:          false,
 			ActionSensitiveWrite: true,
 			ActionSecretView:     false,
+		},
+		ResourceUser: {
+			ActionRead:   true,
+			ActionManage: false,
+			ActionWrite:  false,
+		},
+		ResourceOrg: {
+			ActionRead:  true,
+			ActionWrite: false,
+		},
+		ResourceModel: {
+			ActionRead:  true,
+			ActionWrite: true,
+		},
+		ResourceLog: {
+			ActionRead: false,
+		},
+		ResourceOption: {
+			ActionRead:  false,
+			ActionWrite: false,
+		},
+		ResourceQuota: {
+			ActionRead: false,
 		},
 		ResourceTaskPlugin: {
 			ActionBind: false,
@@ -177,7 +208,7 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 		ActionSensitiveWrite: false,
 		ActionSecretView:     false,
 	}}))
-	assert.False(t, Can(42, common.RoleAdminUser, ChannelSensitiveWrite))
+	assert.False(t, Can(42, common.RoleCommonUser, ChannelSensitiveWrite))
 	assert.Equal(t, PermissionsMap{
 		ResourceChannel: {
 			ActionRead:           true,
@@ -185,6 +216,29 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 			ActionWrite:          true,
 			ActionSensitiveWrite: false,
 			ActionSecretView:     false,
+		},
+		ResourceUser: {
+			ActionRead:   true,
+			ActionManage: false,
+			ActionWrite:  false,
+		},
+		ResourceOrg: {
+			ActionRead:  true,
+			ActionWrite: false,
+		},
+		ResourceModel: {
+			ActionRead:  true,
+			ActionWrite: true,
+		},
+		ResourceLog: {
+			ActionRead: false,
+		},
+		ResourceOption: {
+			ActionRead:  false,
+			ActionWrite: false,
+		},
+		ResourceQuota: {
+			ActionRead: false,
 		},
 		ResourceTaskPlugin: {
 			ActionBind: false,
@@ -197,22 +251,22 @@ func TestSetUserPermissionsStoresOnlyOverrides(t *testing.T) {
 func TestClearUserAuthorizationRemovesOverrides(t *testing.T) {
 	db := newAuthzTestDB(t)
 	require.NoError(t, Init(db))
+	require.NoError(t, SetUserRoles(90, []string{BuiltInRoleOps}))
 
 	require.NoError(t, SetUserPermissions(90, PermissionsMap{ResourceChannel: {
 		ActionWrite:          false,
 		ActionSensitiveWrite: true,
 	}}))
 
-	assert.True(t, Can(90, common.RoleAdminUser, ChannelSensitiveWrite))
-	assert.False(t, Can(90, common.RoleAdminUser, ChannelWrite))
+	assert.True(t, Can(90, common.RoleCommonUser, ChannelSensitiveWrite))
+	assert.False(t, Can(90, common.RoleCommonUser, ChannelWrite))
 
 	require.NoError(t, ClearUserAuthorization(90))
 
 	assert.Empty(t, ExplicitUserOverrides(90))
-	assert.True(t, Can(90, common.RoleAdminUser, ChannelRead))
-	assert.True(t, Can(90, common.RoleAdminUser, ChannelWrite))
-	assert.False(t, Can(90, common.RoleAdminUser, ChannelSensitiveWrite))
-	assert.False(t, Can(90, common.RoleCommonUser, ChannelRead))
+	assert.True(t, Can(90, common.RoleCommonUser, ChannelRead))
+	assert.True(t, Can(90, common.RoleCommonUser, ChannelWrite))
+	assert.False(t, Can(90, common.RoleCommonUser, ChannelSensitiveWrite))
 }
 
 func TestSetUserPermissionsInTxDoesNotMutateEnforcerBeforeReload(t *testing.T) {
@@ -229,9 +283,9 @@ func TestSetUserPermissionsInTxDoesNotMutateEnforcerBeforeReload(t *testing.T) {
 		}})
 	}))
 
-	assert.False(t, Can(42, common.RoleAdminUser, ChannelSensitiveWrite))
+	assert.False(t, Can(42, common.RoleCommonUser, ChannelSensitiveWrite))
 	require.NoError(t, ReloadPolicy())
-	assert.True(t, Can(42, common.RoleAdminUser, ChannelSensitiveWrite))
+	assert.True(t, Can(42, common.RoleCommonUser, ChannelSensitiveWrite))
 }
 
 func TestSetUserPermissionsInTxRollbackLeavesNoPolicy(t *testing.T) {
@@ -246,7 +300,7 @@ func TestSetUserPermissionsInTxRollbackLeavesNoPolicy(t *testing.T) {
 	require.NoError(t, tx.Rollback().Error)
 	require.NoError(t, ReloadPolicy())
 
-	assert.False(t, Can(43, common.RoleAdminUser, ChannelSensitiveWrite))
+	assert.False(t, Can(43, common.RoleCommonUser, ChannelSensitiveWrite))
 	var count int64
 	require.NoError(t, db.Model(&model.CasbinRule{}).Where("v0 = ?", UserSubject(43)).Count(&count).Error)
 	assert.Equal(t, int64(0), count)
@@ -276,7 +330,8 @@ func TestCapabilitiesUseCatalogShape(t *testing.T) {
 	db := newAuthzTestDB(t)
 	require.NoError(t, Init(db))
 
-	capabilities := Capabilities(7, common.RoleAdminUser)
+	require.NoError(t, SetUserRoles(7, []string{BuiltInRoleOps}))
+	capabilities := Capabilities(7, common.RoleCommonUser)
 
 	assert.True(t, capabilities[ResourceChannel][ActionRead])
 	assert.True(t, capabilities[ResourceChannel][ActionOperate])
@@ -307,16 +362,66 @@ func TestTaskPluginBindIsRootOnlyUntilGranted(t *testing.T) {
 	assert.Equal(t, "List registered task plugins and bind them when creating or editing task plugin channels.", bindAction.DescriptionKey)
 	assert.Empty(t, bindAction.DefaultRoles)
 
-	assert.False(t, Can(2, common.RoleAdminUser, TaskPluginBind))
+	assert.False(t, Can(2, common.RoleCommonUser, TaskPluginBind))
 	assert.True(t, Can(1, common.RoleRootUser, TaskPluginBind))
 
 	enforcer := currentEnforcer()
 	require.NotNil(t, enforcer)
-	_, err := enforcer.AddPolicy(RoleSubject(BuiltInRoleAdmin), ResourceTaskPlugin, ActionBind, EffectAllow)
+	_, err := enforcer.AddPolicy(RoleSubject(BuiltInRoleMember), ResourceTaskPlugin, ActionBind, EffectAllow)
 	require.NoError(t, err)
-	assert.True(t, Can(2, common.RoleAdminUser, TaskPluginBind))
+	assert.True(t, Can(2, common.RoleCommonUser, TaskPluginBind))
 
-	_, err = enforcer.RemovePolicy(RoleSubject(BuiltInRoleAdmin), ResourceTaskPlugin, ActionBind, EffectAllow)
+	_, err = enforcer.RemovePolicy(RoleSubject(BuiltInRoleMember), ResourceTaskPlugin, ActionBind, EffectAllow)
 	require.NoError(t, err)
-	assert.False(t, Can(2, common.RoleAdminUser, TaskPluginBind))
+	assert.False(t, Can(2, common.RoleCommonUser, TaskPluginBind))
+}
+
+func TestBusinessRoleBaselines(t *testing.T) {
+	db := newAuthzTestDB(t)
+	require.NoError(t, Init(db))
+
+	require.NoError(t, SetUserRoles(2, []string{BuiltInRoleOps}))
+	require.NoError(t, SetUserRoles(3, []string{BuiltInRoleAuditor}))
+	require.NoError(t, SetUserRoles(4, []string{BuiltInRoleMember}))
+	require.NoError(t, SetUserRoles(5, []string{BuiltInRolePlatformAdmin}))
+
+	assert.True(t, Can(2, common.RoleCommonUser, ChannelOperate))
+	assert.True(t, Can(2, common.RoleCommonUser, ChannelWrite))
+	assert.True(t, Can(2, common.RoleCommonUser, ModelWrite))
+	assert.True(t, Can(2, common.RoleCommonUser, UserRead))
+	assert.False(t, Can(2, common.RoleCommonUser, UserWrite))
+	assert.False(t, Can(2, common.RoleCommonUser, ChannelSensitiveWrite))
+	assert.False(t, Can(2, common.RoleCommonUser, ChannelSecretView))
+	assert.False(t, Can(2, common.RoleCommonUser, OptionWrite))
+
+	assert.True(t, Can(3, common.RoleCommonUser, AuditRead))
+	assert.True(t, Can(3, common.RoleCommonUser, LogRead))
+	assert.True(t, Can(3, common.RoleCommonUser, ModelRead))
+	assert.False(t, Can(3, common.RoleCommonUser, ModelWrite))
+	assert.False(t, Can(3, common.RoleCommonUser, UserRead))
+	assert.False(t, Can(3, common.RoleCommonUser, ChannelWrite))
+
+	assert.False(t, Can(4, common.RoleCommonUser, LogRead))
+	assert.False(t, Can(4, common.RoleCommonUser, UserRead))
+	assert.False(t, Can(4, common.RoleCommonUser, ModelRead))
+
+	assert.True(t, Can(5, common.RoleCommonUser, OptionWrite))
+	assert.True(t, Can(5, common.RoleCommonUser, ChannelSecretView))
+
+	roles, err := UserRoles(2)
+	require.NoError(t, err)
+	assert.Equal(t, []string{BuiltInRoleOps}, roles)
+
+	require.Error(t, SetUserRoles(2, []string{"unknown_role"}))
+}
+
+func TestUserManageGrantedToDepartmentManagers(t *testing.T) {
+	managerPermissions := PermissionsForRole(BuiltInRoleDeptManager)
+	assert.True(t, slices.Contains(managerPermissions, UserManage))
+	assert.False(t, slices.Contains(managerPermissions, UserWrite))
+
+	leadPermissions := PermissionsForRole(BuiltInRoleTeamLead)
+	assert.True(t, slices.Contains(leadPermissions, UserRead))
+	assert.False(t, slices.Contains(leadPermissions, UserManage))
+	assert.False(t, slices.Contains(leadPermissions, UserWrite))
 }

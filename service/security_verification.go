@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/oauth"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 	"gorm.io/gorm"
 )
@@ -83,18 +84,18 @@ type AccountUnbindingContext struct {
 }
 
 type AdminUserContext struct {
-	UserID int `json:"user_id"`
+	UserID int `json:"user_id,string"`
 }
 
 type AdminUserManageContext struct {
-	UserID int    `json:"user_id"`
+	UserID int    `json:"user_id,string"`
 	Action string `json:"action"`
 }
 
 // AdminUserBindingContext names exactly one binding: a built-in binding type
 // or a custom OAuth provider ID.
 type AdminUserBindingContext struct {
-	UserID      int    `json:"user_id"`
+	UserID      int    `json:"user_id,string"`
 	BindingType string `json:"binding_type,omitempty"`
 	ProviderID  int    `json:"provider_id,omitempty"`
 }
@@ -200,7 +201,7 @@ func BindVerificationOperation(operation VerificationOperation) (VerificationBin
 		normalized = context
 	case VerificationScopeAdminUserUpdate, VerificationScopeAdminUserDelete, VerificationScopeAdminUserPasskeyReset, VerificationScopeAdminUserTwoFADisable:
 		var context AdminUserContext
-		if len(fields) != 1 || common.Unmarshal(fields["user_id"], &context.UserID) != nil || context.UserID <= 0 {
+		if len(fields) != 1 || common.Unmarshal(operation.Context, &context) != nil || context.UserID <= 0 {
 			return VerificationBinding{}, ErrVerificationContextInvalid
 		}
 		normalized = context
@@ -378,8 +379,21 @@ func GetVerificationRequirements(identity AuthIdentity, scope string) (*Verifica
 	if scope == VerificationScopeChannelKeyRead && state.Role != common.RoleRootUser {
 		return nil, ErrVerificationForbidden
 	}
-	if strings.HasPrefix(scope, verificationScopeAdminUserPrefix) && state.Role < common.RoleAdminUser {
-		return nil, ErrVerificationForbidden
+	if strings.HasPrefix(scope, verificationScopeAdminUserPrefix) {
+		allowed := state.Role >= common.RoleAdminUser
+		if !allowed {
+			switch scope {
+			case VerificationScopeAdminUserUpdate, VerificationScopeAdminUserManage,
+				VerificationScopeAdminUserPasskeyReset, VerificationScopeAdminUserTwoFADisable,
+				VerificationScopeAdminUserBindingClear:
+				// Department managers may complete step-up verification for the
+				// non-destructive account operations they are allowed to manage.
+				allowed = authz.Can(identity.UserID, state.Role, authz.UserManage)
+			}
+		}
+		if !allowed {
+			return nil, ErrVerificationForbidden
+		}
 	}
 	if err := requireAccessTokenVerificationScope(identity, scope); err != nil {
 		return nil, err

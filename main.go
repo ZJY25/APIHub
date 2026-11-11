@@ -326,6 +326,14 @@ func InitResources() error {
 	}
 	model.InitOptionMap()
 
+	// Earlier builds derived a billing group per team. Billing now ignores
+	// groups, so remove the residual team group keys once at startup.
+	if common.IsMasterNode {
+		if err := service.CleanupLegacyTeamGroups(model.DB); err != nil {
+			common.SysError(common.LogText("failed to clean up legacy team groups: %s", err.Error()))
+		}
+	}
+
 	// 清理旧的磁盘缓存文件
 	common.CleanupOldCacheFiles()
 
@@ -339,6 +347,20 @@ func InitResources() error {
 	err = common.InitRedisClient()
 	if err != nil {
 		return err
+	}
+
+	// Rewrite existing user ids to snowflake ids once. The master node performs
+	// the migration because it owns schema changes; other nodes only read the
+	// resulting rows. Runs before the HTTP server starts accepting requests.
+	if common.IsMasterNode {
+		if err := model.MigrateUserIDsToSnowflake(); err != nil {
+			return err
+		}
+		// The authorization state was loaded before the rewrite and still keys
+		// role bindings and Casbin subjects by the previous user ids.
+		if err := authz.ReloadPolicy(); err != nil {
+			return err
+		}
 	}
 
 	perfmetrics.Init()

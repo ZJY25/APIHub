@@ -28,7 +28,7 @@ import { api } from '@/lib/api'
 import { PrivacyCard } from '../privacy-card'
 
 const profile: UserProfile = {
-  id: 1,
+  id: '1',
   username: 'alice',
   display_name: 'Alice',
   role: 1,

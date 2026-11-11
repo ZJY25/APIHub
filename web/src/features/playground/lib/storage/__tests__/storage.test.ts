@@ -51,13 +51,13 @@ afterEach(() => {
 })
 
 test('switching accounts isolates config, messages and parameter toggles and preserves returning account data', () => {
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'A', role: 1 })
+  useAuthStore.getState().auth.setUser({ id: '1', username: 'A', role: 1 })
   saveConfig({ model: 'account-a-model' })
   saveMessages(messages)
   saveParameterEnabled({ temperature: true })
 
   useAuthStore.getState().auth.reset()
-  useAuthStore.getState().auth.setUser({ id: 2, username: 'B', role: 1 })
+  useAuthStore.getState().auth.setUser({ id: '2', username: 'B', role: 1 })
   expect(loadConfig()).toEqual({})
   expect(loadMessages()).toBeNull()
   expect(loadParameterEnabled()).toEqual({})
@@ -65,14 +65,14 @@ test('switching accounts isolates config, messages and parameter toggles and pre
   saveMessages([])
   saveParameterEnabled({ temperature: false })
 
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'A', role: 1 })
+  useAuthStore.getState().auth.setUser({ id: '1', username: 'A', role: 1 })
   expect(loadConfig()).toEqual({ model: 'account-a-model' })
   expect(loadMessages()).toEqual(messages)
   expect(loadParameterEnabled()).toEqual({ temperature: true })
 
   clearPlaygroundData()
   expect(loadMessages()).toBeNull()
-  useAuthStore.getState().auth.setUser({ id: 2, username: 'B', role: 1 })
+  useAuthStore.getState().auth.setUser({ id: '2', username: 'B', role: 1 })
   expect(loadConfig()).toEqual({ model: 'account-b-model' })
   expect(loadMessages()).toEqual([])
   expect(loadParameterEnabled()).toEqual({ temperature: false })
@@ -88,7 +88,7 @@ test('legacy global data is removed instead of assigned to the first signed-in a
     STORAGE_KEYS.PARAMETER_ENABLED,
     JSON.stringify({ temperature: true })
   )
-  useAuthStore.getState().auth.setUser({ id: 2, username: 'B', role: 1 })
+  useAuthStore.getState().auth.setUser({ id: '2', username: 'B', role: 1 })
 
   expect(loadConfig()).toEqual({})
   expect(loadMessages()).toBeNull()

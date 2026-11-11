@@ -152,7 +152,7 @@ beforeEach(() => {
   useAuthStore.setState({
     auth: {
       ...originalAuth,
-      user: { id: 1, username: 'root', role: ROLE.SUPER_ADMIN },
+      user: { id: '1', username: 'root', role: ROLE.SUPER_ADMIN },
     },
   })
   vi.spyOn(api, 'get').mockImplementation(async (url) => {
@@ -611,7 +611,7 @@ test('without plugin binding permission only built-in providers are offered', ()
     auth: {
       ...originalAuth,
       user: {
-        id: 2,
+        id: '2',
         username: 'admin',
         role: ROLE.ADMIN,
         permissions: {
@@ -2091,7 +2091,7 @@ test('an operator without sensitive write permission can discover saved models a
     auth: {
       ...originalAuth,
       user: {
-        id: 10,
+        id: '10',
         username: 'operator',
         role: ROLE.ADMIN,
         permissions: {
@@ -3015,7 +3015,7 @@ test('AWS interface selection is disabled without sensitive channel write permis
     auth: {
       ...originalAuth,
       user: {
-        id: 10,
+        id: '10',
         username: 'operator',
         role: ROLE.ADMIN,
         permissions: {

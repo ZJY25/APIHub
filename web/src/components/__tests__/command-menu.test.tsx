@@ -69,7 +69,7 @@ afterEach(() => {
 })
 
 async function searchEntriesFor(role: number, sidebarModulesAdmin = '') {
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'alice', role })
+  useAuthStore.getState().auth.setUser({ id: '1', username: 'alice', role })
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })

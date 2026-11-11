@@ -30,8 +30,10 @@ import type {
   SearchUsersParams,
   UserFormData,
   ManageUserAction,
-  ManageUserQuotaPayload,
   ApiResponse,
+  OrgDepartment,
+  OrgTeam,
+  Project,
 } from './types'
 
 // A step-up proof is single-use, so the request carrying it must never be
@@ -77,6 +79,8 @@ export async function searchUsers(
     group = '',
     role = '',
     status = '',
+    department_id = '',
+    team_id = '',
     p = 1,
     page_size = 10,
     sort_by,
@@ -87,6 +91,8 @@ export async function searchUsers(
   queryParams.set('group', group)
   if (role) queryParams.set('role', role)
   if (status) queryParams.set('status', status)
+  if (department_id) queryParams.set('department_id', department_id)
+  if (team_id) queryParams.set('team_id', team_id)
   queryParams.set('p', String(p))
   queryParams.set('page_size', String(page_size))
   if (sort_by) queryParams.set('sort_by', sort_by)
@@ -98,7 +104,7 @@ export async function searchUsers(
 /**
  * Get single user by ID
  */
-export async function getUser(id: number): Promise<ApiResponse<User>> {
+export async function getUser(id: string): Promise<ApiResponse<User>> {
   const res = await api.get(`/api/user/${id}`)
   return res.data
 }
@@ -124,7 +130,7 @@ export async function createUser(
  * matrix requires an `admin.user.update` proof.
  */
 export async function updateUser(
-  data: UserFormData & { id: number },
+  data: UserFormData & { id: string },
   proofToken?: string
 ): Promise<ApiResponse<Partial<User>>> {
   const res = await api.put('/api/user/', data, securityProofConfig(proofToken))
@@ -135,7 +141,7 @@ export async function updateUser(
  * Delete a single user (hard delete); requires an `admin.user.delete` proof
  */
 export async function deleteUser(
-  id: number,
+  id: string,
   proofToken: string
 ): Promise<ApiResponse> {
   const res = await api.delete(
@@ -150,7 +156,7 @@ export async function deleteUser(
  * `admin.user.manage` proof (`admin.user.delete` for deletion)
  */
 export async function manageUser(
-  id: number,
+  id: string,
   action: ManageUserAction,
   proofToken: string
 ): Promise<ApiResponse<Partial<User>>> {
@@ -163,20 +169,10 @@ export async function manageUser(
 }
 
 /**
- * Adjust user quota atomically (add/subtract/override)
- */
-export async function adjustUserQuota(
-  payload: ManageUserQuotaPayload
-): Promise<ApiResponse<Partial<User>>> {
-  const res = await api.post('/api/user/manage', payload)
-  return res.data
-}
-
-/**
  * Reset user's Passkey registration; requires an `admin.user.passkey.reset` proof
  */
 export async function resetUserPasskey(
-  id: number,
+  id: string,
   proofToken: string
 ): Promise<ApiResponse> {
   const res = await api.delete(
@@ -191,7 +187,7 @@ export async function resetUserPasskey(
  * `admin.user.2fa.disable` proof
  */
 export async function resetUserTwoFA(
-  id: number,
+  id: string,
   proofToken: string
 ): Promise<ApiResponse> {
   const res = await api.delete(
@@ -222,6 +218,160 @@ export async function getPermissionCatalog(): Promise<PermissionCatalog> {
   }
 }
 
+/**
+ * Get the organization tree: departments with their teams.
+ */
+export async function getOrganizationTree(): Promise<OrgDepartment[]> {
+  const res = await api.get('/api/organization/')
+  requireServerSuccess(res.data)
+  return res.data?.data ?? []
+}
+
+/**
+ * Assign a user to a department and team and set their organization level.
+ */
+export async function updateUserOrganization(
+  id: string,
+  payload: { org_level: string; department_id: number; team_id: number }
+): Promise<ApiResponse> {
+  const res = await api.put(`/api/user/${id}/org`, payload)
+  return res.data
+}
+
+export async function createDepartment(payload: {
+  name: string
+  description?: string
+}): Promise<ApiResponse> {
+  const res = await api.post('/api/organization/departments', payload)
+  return res.data
+}
+
+export async function updateDepartment(payload: {
+  id: number
+  name: string
+  description?: string
+}): Promise<ApiResponse> {
+  const res = await api.put('/api/organization/departments', payload)
+  return res.data
+}
+
+export async function deleteDepartment(id: number): Promise<ApiResponse> {
+  const res = await api.delete(`/api/organization/departments/${id}`)
+  return res.data
+}
+
+export async function createTeam(payload: {
+  department_id: number
+  name: string
+  description?: string
+}): Promise<ApiResponse<OrgTeam>> {
+  const res = await api.post('/api/organization/teams', payload)
+  return res.data
+}
+
+export async function updateTeam(payload: {
+  id: number
+  department_id: number
+  name: string
+  description?: string
+}): Promise<ApiResponse> {
+  const res = await api.put('/api/organization/teams', payload)
+  return res.data
+}
+
+export async function deleteTeam(id: number): Promise<ApiResponse> {
+  const res = await api.delete(`/api/organization/teams/${id}`)
+  return res.data
+}
+
+export async function setDepartmentStatus(
+  id: number,
+  status: number
+): Promise<ApiResponse> {
+  const res = await api.put(`/api/organization/departments/${id}/status`, {
+    status,
+  })
+  return res.data
+}
+
+export async function setTeamStatus(
+  id: number,
+  status: number
+): Promise<ApiResponse> {
+  const res = await api.put(`/api/organization/teams/${id}/status`, { status })
+  return res.data
+}
+
+export async function getProjects(): Promise<Project[]> {
+  const res = await api.get('/api/organization/projects')
+  requireServerSuccess(res.data)
+  return res.data?.data ?? []
+}
+
+export async function createProject(payload: {
+  name: string
+  description?: string
+  department_id: number
+  owner_user_id?: string
+}): Promise<ApiResponse> {
+  const res = await api.post('/api/organization/projects', payload)
+  return res.data
+}
+
+export async function updateProject(payload: {
+  id: number
+  name: string
+  description?: string
+  owner_user_id?: string
+}): Promise<ApiResponse> {
+  const res = await api.put('/api/organization/projects', payload)
+  return res.data
+}
+
+export async function setProjectStatus(
+  id: number,
+  status: number
+): Promise<ApiResponse> {
+  const res = await api.put(`/api/organization/projects/${id}/status`, {
+    status,
+  })
+  return res.data
+}
+
+export async function deleteProject(id: number): Promise<ApiResponse> {
+  const res = await api.delete(`/api/organization/projects/${id}`)
+  return res.data
+}
+
+export async function addProjectMember(
+  id: number,
+  payload: { user_id: string; role?: string }
+): Promise<ApiResponse> {
+  const res = await api.post(`/api/organization/projects/${id}/members`, payload)
+  return res.data
+}
+
+export async function removeProjectMember(
+  id: number,
+  userId: string
+): Promise<ApiResponse> {
+  const res = await api.delete(
+    `/api/organization/projects/${id}/members/${userId}`
+  )
+  return res.data
+}
+
+export async function allocateProjectQuota(
+  id: number,
+  payload: { amount: number; remark?: string }
+): Promise<ApiResponse> {
+  const res = await api.post(
+    `/api/organization/quotas/projects/${id}/allocate`,
+    payload
+  )
+  return res.data
+}
+
 // ============================================================================
 // Admin Binding Management APIs
 // ============================================================================
@@ -230,7 +380,7 @@ export async function getPermissionCatalog(): Promise<PermissionCatalog> {
  * Get user's custom OAuth bindings (admin)
  */
 export async function getUserOAuthBindings(
-  userId: number
+  userId: string
 ): Promise<ApiResponse<CustomOAuthBinding[]>> {
   const res = await api.get(`/api/user/${userId}/oauth/bindings`)
   return res.data
@@ -241,7 +391,7 @@ export async function getUserOAuthBindings(
  * `admin.user.binding.clear` proof bound to the binding type
  */
 export async function adminClearUserBinding(
-  userId: number,
+  userId: string,
   bindingType: string,
   proofToken: string
 ): Promise<ApiResponse> {
@@ -257,7 +407,7 @@ export async function adminClearUserBinding(
  * `admin.user.binding.clear` proof bound to the provider ID
  */
 export async function adminUnbindCustomOAuth(
-  userId: number,
+  userId: string,
   providerId: number,
   proofToken: string
 ): Promise<ApiResponse> {

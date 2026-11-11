@@ -41,7 +41,7 @@ var (
 // refresh secrets are never persisted.
 type UserSession struct {
 	SID                 string `json:"sid" gorm:"column:sid;type:varchar(64);primaryKey"`
-	UserID              int    `json:"user_id" gorm:"column:user_id;not null;index:idx_user_sessions_user_status_expiry,priority:1;index:idx_user_sessions_user_created,priority:1"`
+	UserID              int    `json:"user_id,string" gorm:"type:bigint;column:user_id;not null;index:idx_user_sessions_user_status_expiry,priority:1;index:idx_user_sessions_user_created,priority:1"`
 	Version             int64  `json:"version" gorm:"type:bigint;not null;default:1"`
 	UserAuthVersion     int64  `json:"user_auth_version" gorm:"type:bigint;not null"`
 	Status              string `json:"status" gorm:"type:varchar(16);not null;index:idx_user_sessions_user_status_expiry,priority:2;index:idx_user_sessions_status_revoked,priority:1"`

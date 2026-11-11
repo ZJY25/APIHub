@@ -42,7 +42,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { Security } from '../index'
 
 const profile: UserProfile = {
-  id: 1,
+  id: '1',
   username: 'alice',
   display_name: 'Alice',
   role: 1,

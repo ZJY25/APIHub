@@ -31,6 +31,7 @@ m = r.sub == p.sub && r.obj == p.obj && r.act == p.act && p.eft == "allow"
 `
 
 func Init(db *gorm.DB) error {
+	authzDB = db
 	if common.IsMasterNode {
 		if err := seedBuiltInRoles(db); err != nil {
 			return err
@@ -54,6 +55,10 @@ func Init(db *gorm.DB) error {
 	enforcer = e
 	enforcerMu.Unlock()
 
+	if err := loadRoleAssignments(db); err != nil {
+		return err
+	}
+
 	if !common.IsMasterNode {
 		return nil
 	}
@@ -72,7 +77,13 @@ func ReloadPolicy() error {
 	if enforcer == nil {
 		return fmt.Errorf("authz enforcer is not initialized")
 	}
-	return enforcer.LoadPolicy()
+	if err := enforcer.LoadPolicy(); err != nil {
+		return err
+	}
+	if authzDB != nil {
+		return loadRoleAssignments(authzDB)
+	}
+	return nil
 }
 
 // StartPolicySync periodically reloads the authorization policy from the database.

@@ -210,7 +210,7 @@ describe('UserBindingDialog built-in bindings', () => {
     }
 
     renderWithQueryClient(
-      <UserBindingDialog open userId={7} onOpenChange={() => undefined} />
+      <UserBindingDialog open userId="7" onOpenChange={() => undefined} />
     )
 
     const expectedBindings = [
@@ -263,7 +263,7 @@ describe('UserBindingDialog shared status updates', () => {
       throw new Error(`Unexpected GET ${url}`)
     }
     renderWithQueryClient(
-      <UserBindingDialog open userId={7} onOpenChange={() => undefined} />,
+      <UserBindingDialog open userId="7" onOpenChange={() => undefined} />,
       queryClient
     )
     await screen.findByText('bound-user (ID: 7)')
@@ -309,7 +309,7 @@ describe('UserBindingDialog shared status updates', () => {
       })
       apiClient.get = get
       renderWithQueryClient(
-        <UserBindingDialog open userId={7} onOpenChange={() => undefined} />
+        <UserBindingDialog open userId="7" onOpenChange={() => undefined} />
       )
       await waitFor(() => expect(get).toHaveBeenCalledWith('/api/status'))
       expect(screen.queryByText('bound-user (ID: 7)')).not.toBeInTheDocument()
@@ -341,7 +341,7 @@ describe('UserBindingDialog shared status updates', () => {
       throw new Error(`Unexpected GET ${url}`)
     }
     renderWithQueryClient(
-      <UserBindingDialog open userId={7} onOpenChange={() => undefined} />,
+      <UserBindingDialog open userId="7" onOpenChange={() => undefined} />,
       queryClient
     )
     await screen.findByText('bound-user (ID: 7)')
@@ -354,7 +354,7 @@ describe('UserBindingDialog shared status updates', () => {
   })
 
   test.each([
-    { open: false, userId: 7 },
+    { open: false, userId: '7' },
     { open: true, userId: null },
   ])(
     'does not request status when open=$open and userId=$userId',

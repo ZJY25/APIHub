@@ -16,16 +16,61 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Plus } from 'lucide-react'
+import { FolderKanban, Network, Plus } from 'lucide-react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { hasPermission } from '@/lib/admin-permissions'
+import { useAuthStore } from '@/stores/auth-store'
 
+import { OrganizationManageDialog } from './dialogs/organization-manage-dialog'
+import { ProjectsDialog } from './dialogs/projects-dialog'
 import { useUsers } from './users-provider'
 
 export function UsersPrimaryButtons() {
   const { t } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
+  const canWriteOrganization = hasPermission(user, 'org', 'write')
+  const [organizationOpen, setOrganizationOpen] = useState(false)
+  const [projectsOpen, setProjectsOpen] = useState(false)
+
+  return (
+    <div className='flex gap-2'>
+      <Button
+        size='sm'
+        variant='outline'
+        onClick={() => setOrganizationOpen(true)}
+      >
+        <Network className='h-4 w-4' />
+        {t('Organization Structure')}
+      </Button>
+      <Button size='sm' variant='outline' onClick={() => setProjectsOpen(true)}>
+        <FolderKanban className='h-4 w-4' />
+        {t('Projects')}
+      </Button>
+      <AddUserButton />
+      <OrganizationManageDialog
+        open={organizationOpen}
+        onOpenChange={setOrganizationOpen}
+      />
+      <ProjectsDialog
+        open={projectsOpen}
+        onOpenChange={setProjectsOpen}
+        canWrite={canWriteOrganization}
+      />
+    </div>
+  )
+}
+
+function AddUserButton() {
+  const { t } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
   const { setOpen, setCurrentRow } = useUsers()
+
+  if (!hasPermission(user, 'user', 'write')) {
+    return null
+  }
 
   const handleCreate = () => {
     setCurrentRow(null)
@@ -33,11 +78,9 @@ export function UsersPrimaryButtons() {
   }
 
   return (
-    <div className='flex gap-2'>
-      <Button size='sm' onClick={handleCreate}>
-        <Plus className='h-4 w-4' />
-        {t('Add User')}
-      </Button>
-    </div>
+    <Button size='sm' onClick={handleCreate}>
+      <Plus className='h-4 w-4' />
+      {t('Add User')}
+    </Button>
   )
 }

@@ -657,6 +657,28 @@ export async function updateAllChannelsBalance(): Promise<{
 }
 
 /**
+ * Replace the root wallet quota with the sum of usable channel balances.
+ */
+export async function syncRootWalletFromChannelBalance(): Promise<{
+  success: boolean
+  message?: string
+  data?: {
+    channel_count: number
+    total_balance: number
+    quota: number
+    previous_quota: number
+    root_user_id: string
+  }
+}> {
+  const res = await api.post(
+    '/api/channel/balance/sync_root',
+    {},
+    channelActionConfig()
+  )
+  return res.data
+}
+
+/**
  * Get all available models
  */
 export async function getAllModels(): Promise<{

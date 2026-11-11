@@ -34,7 +34,7 @@ import { UsageLogsProvider, useUsageLogsContext } from '../usage-logs-provider'
 const longName = 'enterprise-production-failover-2026-without-any-short-alias'
 const log = usageLogSchema.parse({
   id: 1,
-  user_id: 2,
+  user_id: '2',
   created_at: 1788840000,
   type: 2,
   content: '',

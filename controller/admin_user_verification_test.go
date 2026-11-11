@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -68,7 +69,7 @@ func TestAdminUserRiskOperationsRequireProofBeforeMutation(t *testing.T) {
 		},
 		{
 			name: "manage disable", method: http.MethodPost, path: "/api/user/manage", handler: ManageUser,
-			body: func(target *model.User) string { return fmt.Sprintf(`{"id":%d,"action":"disable"}`, target.Id) },
+			body: func(target *model.User) string { return fmt.Sprintf(`{"id":"%d","action":"disable"}`, target.Id) },
 			unchanged: func(t *testing.T, target *model.User) {
 				stored, err := model.GetUserById(target.Id, false)
 				require.NoError(t, err)
@@ -77,7 +78,7 @@ func TestAdminUserRiskOperationsRequireProofBeforeMutation(t *testing.T) {
 		},
 		{
 			name: "manage promote", method: http.MethodPost, path: "/api/user/manage", handler: ManageUser,
-			body: func(target *model.User) string { return fmt.Sprintf(`{"id":%d,"action":"promote"}`, target.Id) },
+			body: func(target *model.User) string { return fmt.Sprintf(`{"id":"%d","action":"promote"}`, target.Id) },
 			unchanged: func(t *testing.T, target *model.User) {
 				stored, err := model.GetUserById(target.Id, false)
 				require.NoError(t, err)
@@ -86,7 +87,7 @@ func TestAdminUserRiskOperationsRequireProofBeforeMutation(t *testing.T) {
 		},
 		{
 			name: "manage delete", method: http.MethodPost, path: "/api/user/manage", handler: ManageUser,
-			body: func(target *model.User) string { return fmt.Sprintf(`{"id":%d,"action":"delete"}`, target.Id) },
+			body: func(target *model.User) string { return fmt.Sprintf(`{"id":"%d","action":"delete"}`, target.Id) },
 			unchanged: func(t *testing.T, target *model.User) {
 				_, err := model.GetUserById(target.Id, false)
 				assert.NoError(t, err)
@@ -95,7 +96,7 @@ func TestAdminUserRiskOperationsRequireProofBeforeMutation(t *testing.T) {
 		{
 			name: "password reset", method: http.MethodPut, path: "/api/user/", handler: UpdateUser,
 			body: func(target *model.User) string {
-				return fmt.Sprintf(`{"id":%d,"username":"managed-user","display_name":"Managed","password":"replacement-pass"}`, target.Id)
+				return fmt.Sprintf(`{"id":"%d","username":"managed-user","display_name":"Managed","password":"replacement-pass"}`, target.Id)
 			},
 			unchanged: func(t *testing.T, target *model.User) {
 				stored, err := model.GetUserById(target.Id, true)
@@ -106,7 +107,7 @@ func TestAdminUserRiskOperationsRequireProofBeforeMutation(t *testing.T) {
 		{
 			name: "admin permission matrix", method: http.MethodPut, path: "/api/user/", handler: UpdateUser,
 			body: func(target *model.User) string {
-				return fmt.Sprintf(`{"id":%d,"username":"managed-user","display_name":"Managed","admin_permissions":{}}`, target.Id)
+				return fmt.Sprintf(`{"id":"%d","username":"managed-user","display_name":"Managed","admin_permissions":{}}`, target.Id)
 			},
 			unchanged: func(t *testing.T, target *model.User) {
 				stored, err := model.GetUserById(target.Id, false)
@@ -193,7 +194,7 @@ func TestAdminUserRiskOperationsRequireProofBeforeMutation(t *testing.T) {
 // Casbin policy store, which the security fixture does not provision.
 func TestAdminUserRoutineEditsDoNotRequireProof(t *testing.T) {
 	_, identity, target := setupAdminUserTest(t)
-	response := adminUserRequest(http.MethodPut, "/api/user/", fmt.Sprintf(`{"id":%d,"username":"managed-user","display_name":"Renamed","group":"default"}`, target.Id), "", identity, common.RoleAdminUser, nil, UpdateUser)
+	response := adminUserRequest(http.MethodPut, "/api/user/", fmt.Sprintf(`{"id":"%d","username":"managed-user","display_name":"Renamed","group":"default"}`, target.Id), "", identity, common.RoleAdminUser, nil, UpdateUser)
 	var result securityEnrollmentResponse
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 	require.True(t, result.Success, response.Body.String())
@@ -241,7 +242,7 @@ func TestAdminUserProofIsBoundToTargetAndActionAndConsumedOnce(t *testing.T) {
 	_, identity, target := setupAdminUserTest(t)
 	other := &model.User{Username: "other-user", Password: target.Password, Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "other-aff"}
 	require.NoError(t, model.DB.Create(other).Error)
-	disableTarget := service.VerificationOperation{Scope: service.VerificationScopeAdminUserManage, Context: []byte(fmt.Sprintf(`{"user_id":%d,"action":"disable"}`, target.Id))}
+	disableTarget := service.VerificationOperation{Scope: service.VerificationScopeAdminUserManage, Context: []byte(fmt.Sprintf(`{"user_id":"%d","action":"disable"}`, target.Id))}
 	proof := issueSecurityEnrollmentProof(t, identity, disableTarget, service.VerificationMethodPassword)
 
 	for _, test := range []struct {
@@ -249,8 +250,8 @@ func TestAdminUserProofIsBoundToTargetAndActionAndConsumedOnce(t *testing.T) {
 		params           gin.Params
 		handler          gin.HandlerFunc
 	}{
-		{"different action", fmt.Sprintf(`{"id":%d,"action":"enable"}`, target.Id), "SECURITY_PROOF_CONTEXT_MISMATCH", nil, ManageUser},
-		{"different user", fmt.Sprintf(`{"id":%d,"action":"disable"}`, other.Id), "SECURITY_PROOF_CONTEXT_MISMATCH", nil, ManageUser},
+		{"different action", fmt.Sprintf(`{"id":"%d","action":"enable"}`, target.Id), "SECURITY_PROOF_CONTEXT_MISMATCH", nil, ManageUser},
+		{"different user", fmt.Sprintf(`{"id":"%d","action":"disable"}`, other.Id), "SECURITY_PROOF_CONTEXT_MISMATCH", nil, ManageUser},
 		{"different scope", "", "SECURITY_PROOF_SCOPE_MISMATCH", gin.Params{{Key: "id", Value: fmt.Sprint(target.Id)}}, DeleteUser},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -267,7 +268,7 @@ func TestAdminUserProofIsBoundToTargetAndActionAndConsumedOnce(t *testing.T) {
 		assert.Equal(t, common.UserStatusEnabled, stored.Status)
 	}
 
-	response := adminUserRequest(http.MethodPost, "/api/user/manage", fmt.Sprintf(`{"id":%d,"action":"disable"}`, target.Id), proof, identity, common.RoleRootUser, nil, ManageUser)
+	response := adminUserRequest(http.MethodPost, "/api/user/manage", fmt.Sprintf(`{"id":"%d","action":"disable"}`, target.Id), proof, identity, common.RoleRootUser, nil, ManageUser)
 	var result securityEnrollmentResponse
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 	require.True(t, result.Success, response.Body.String())
@@ -287,7 +288,7 @@ func TestAdminUserProofIsBoundToTargetAndActionAndConsumedOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(auditJSON), proof)
 
-	response = adminUserRequest(http.MethodPost, "/api/user/manage", fmt.Sprintf(`{"id":%d,"action":"disable"}`, target.Id), proof, identity, common.RoleRootUser, nil, ManageUser)
+	response = adminUserRequest(http.MethodPost, "/api/user/manage", fmt.Sprintf(`{"id":"%d","action":"disable"}`, target.Id), proof, identity, common.RoleRootUser, nil, ManageUser)
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 	assert.Equal(t, http.StatusForbidden, response.Code)
 	assert.Equal(t, "SECURITY_PROOF_CONSUMED", result.Code)
@@ -296,7 +297,7 @@ func TestAdminUserProofIsBoundToTargetAndActionAndConsumedOnce(t *testing.T) {
 func TestAdminUserBindingProofDistinguishesBuiltInAndCustomBindings(t *testing.T) {
 	_, identity, target := setupAdminUserTest(t)
 	require.NoError(t, model.DB.Create(&model.UserOAuthBinding{UserId: target.Id, ProviderId: 7, ProviderUserId: "provider-user"}).Error)
-	custom := service.VerificationOperation{Scope: service.VerificationScopeAdminUserBindingClear, Context: []byte(fmt.Sprintf(`{"user_id":%d,"provider_id":7}`, target.Id))}
+	custom := service.VerificationOperation{Scope: service.VerificationScopeAdminUserBindingClear, Context: []byte(fmt.Sprintf(`{"user_id":"%d","provider_id":7}`, target.Id))}
 	proof := issueSecurityEnrollmentProof(t, identity, custom, service.VerificationMethodPassword)
 	params := gin.Params{{Key: "id", Value: fmt.Sprint(target.Id)}, {Key: "binding_type", Value: "github"}}
 	response := adminUserRequest(http.MethodDelete, "/api/user/:id/bindings/:binding_type", "", proof, identity, common.RoleRootUser, params, AdminClearUserBinding)
@@ -344,7 +345,7 @@ func TestAdminUserVerificationPolicy(t *testing.T) {
 	t.Run("a legacy token cannot present a proof", func(t *testing.T) {
 		operator, identity, target := setupAdminUserTest(t)
 		require.NoError(t, model.DB.Model(operator).Update("access_token", "legacy-admin-token").Error)
-		proof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAdminUserDelete, Context: []byte(fmt.Sprintf(`{"user_id":%d}`, target.Id))}, service.VerificationMethodPassword)
+		proof := issueSecurityEnrollmentProof(t, identity, service.VerificationOperation{Scope: service.VerificationScopeAdminUserDelete, Context: []byte(fmt.Sprintf(`{"user_id":"%d"}`, target.Id))}, service.VerificationMethodPassword)
 		response := accessTokenRequest(newAccessTokenTestRouter(), http.MethodDelete, fmt.Sprintf("/api/user/%d", target.Id), "legacy-admin-token", proof, "")
 		assert.Equal(t, http.StatusForbidden, response.Code)
 		assert.Equal(t, "SECURITY_PROOF_INVALID", decodeSecurityEnrollmentResponse(t, response).Code)
@@ -356,7 +357,7 @@ func TestAdminUserVerificationPolicy(t *testing.T) {
 		require.NoError(t, model.DB.AutoMigrate(&model.ExternalIdentityClaim{}, &model.Token{}))
 		raw, _ := createScopedAccessToken(t, operator.Id, 0, "user:write")
 		router := newAccessTokenTestRouter()
-		response := accessTokenRequest(router, http.MethodPost, "/api/verify", raw, "", fmt.Sprintf(`{"scope":"admin.user.delete","method":"password","password":"enrollment-password","context":{"user_id":%d}}`, target.Id))
+		response := accessTokenRequest(router, http.MethodPost, "/api/verify", raw, "", fmt.Sprintf(`{"scope":"admin.user.delete","method":"password","password":"enrollment-password","context":{"user_id":"%d"}}`, target.Id))
 		body := decodeSecurityEnrollmentResponse(t, response)
 		require.True(t, body.Success, body.Message)
 		var proof service.SecurityProof
@@ -379,11 +380,42 @@ func TestAdminUserVerificationPolicy(t *testing.T) {
 	t.Run("a user:read token cannot obtain a proof", func(t *testing.T) {
 		operator, _, target := setupAdminUserTest(t)
 		raw, _ := createScopedAccessToken(t, operator.Id, 0, "user:read")
-		response := accessTokenRequest(newAccessTokenTestRouter(), http.MethodPost, "/api/verify", raw, "", fmt.Sprintf(`{"scope":"admin.user.delete","method":"password","password":"enrollment-password","context":{"user_id":%d}}`, target.Id))
+		response := accessTokenRequest(newAccessTokenTestRouter(), http.MethodPost, "/api/verify", raw, "", fmt.Sprintf(`{"scope":"admin.user.delete","method":"password","password":"enrollment-password","context":{"user_id":"%d"}}`, target.Id))
 		assert.Equal(t, http.StatusForbidden, response.Code)
 		assert.Equal(t, "SECURITY_ACTION_FORBIDDEN", decodeSecurityEnrollmentResponse(t, response).Code)
 		var flows int64
 		require.NoError(t, model.DB.Model(&model.AuthFlow{}).Count(&flows).Error)
 		assert.Zero(t, flows)
+	})
+	t.Run("department managers may verify scoped account changes only", func(t *testing.T) {
+		operator, identity, _ := setupAdminUserTest(t)
+		previousMaster := common.IsMasterNode
+		common.IsMasterNode = true
+		t.Cleanup(func() { common.IsMasterNode = previousMaster })
+		require.NoError(t, model.DB.AutoMigrate(&model.CasbinRule{}, &model.AuthzRole{}, &model.UserRole{}))
+		require.NoError(t, authz.Init(model.DB))
+		require.NoError(t, model.DB.Model(operator).Updates(map[string]any{
+			"role":      common.RoleCommonUser,
+			"org_level": authz.BuiltInRoleDeptManager,
+		}).Error)
+		require.NoError(t, authz.RefreshRoleState())
+
+		for _, scope := range []string{
+			service.VerificationScopeAdminUserUpdate,
+			service.VerificationScopeAdminUserManage,
+			service.VerificationScopeAdminUserPasskeyReset,
+			service.VerificationScopeAdminUserTwoFADisable,
+			service.VerificationScopeAdminUserBindingClear,
+		} {
+			_, err := service.GetVerificationRequirements(identity, scope)
+			require.NoError(t, err, scope)
+		}
+		for _, scope := range []string{
+			service.VerificationScopeAdminUserCreate,
+			service.VerificationScopeAdminUserDelete,
+		} {
+			_, err := service.GetVerificationRequirements(identity, scope)
+			assert.ErrorIs(t, err, service.ErrVerificationForbidden, scope)
+		}
 	})
 }

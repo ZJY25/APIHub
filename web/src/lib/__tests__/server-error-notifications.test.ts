@@ -285,7 +285,7 @@ it.each([200, 401])(
       access_token: 'expired-access',
       token_type: 'Bearer',
       access_expires_at: 1,
-      user: { id: 1, username: 'test-user', role: 1 },
+      user: { id: '1', username: 'test-user', role: 1 },
       session: {
         sid: 'test-session',
         current: true,
@@ -373,7 +373,7 @@ it('never refreshes or replays a failed single-use authorization request', async
     access_token: 'access',
     token_type: 'Bearer',
     access_expires_at: 2_000_000_000,
-    user: { id: 1, username: 'test-user', role: 1 },
+    user: { id: '1', username: 'test-user', role: 1 },
     session: {
       sid: 'proof-session',
       current: true,

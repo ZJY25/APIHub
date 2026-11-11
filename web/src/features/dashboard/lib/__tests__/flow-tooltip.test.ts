@@ -55,7 +55,7 @@ class TitleRenderingTooltipHandler extends DomTooltipHandler {
 const markupName = '<b>token</b>'
 
 const row: FlowQuotaDataItem = {
-  user_id: 1,
+  user_id: '1',
   username: 'alice',
   node_name: 'node-a',
   token_id: 11,

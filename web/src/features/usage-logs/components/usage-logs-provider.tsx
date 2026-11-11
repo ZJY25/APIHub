@@ -36,8 +36,8 @@ export function resolveLogsViewAccess(
 }
 
 interface UsageLogsContextValue {
-  selectedUserId: number | null
-  setSelectedUserId: (userId: number | null) => void
+  selectedUserId: string | null
+  setSelectedUserId: (userId: string | null) => void
   userInfoDialogOpen: boolean
   setUserInfoDialogOpen: (open: boolean) => void
   affinityTarget: ChannelAffinityInfo | null
@@ -55,7 +55,7 @@ const UsageLogsContext = createContext<UsageLogsContextValue | undefined>(
 )
 
 export function UsageLogsProvider({ children }: { children: ReactNode }) {
-  const [selectedUserId, setSelectedUserId] = useState<number | null>(null)
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [userInfoDialogOpen, setUserInfoDialogOpen] = useState(false)
   const [affinityTarget, setAffinityTarget] =
     useState<ChannelAffinityInfo | null>(null)

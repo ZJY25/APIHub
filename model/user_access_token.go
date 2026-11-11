@@ -40,7 +40,7 @@ var legacyAccessTokenRetireAt atomic.Int64
 // token_ref.
 type UserAccessToken struct {
 	Id         int    `json:"id"`
-	UserId     int    `json:"-" gorm:"index"`
+	UserId     int    `json:"-" gorm:"type:bigint;index"`
 	Name       string `json:"name" gorm:"type:varchar(64)"`
 	TokenHash  string `json:"token_ref" gorm:"type:varchar(64);uniqueIndex"`
 	TokenHint  string `json:"token_hint" gorm:"type:varchar(8)"`

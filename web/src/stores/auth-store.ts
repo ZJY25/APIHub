@@ -29,12 +29,15 @@ export type UserPermissions = {
 
 export interface AuthUser {
   has_password?: boolean
-  id: number
+  id: string
   username: string
   display_name?: string
   email?: string
   role: number
   status?: number
+  org_level?: string
+  department_id?: number
+  team_id?: number
   group?: string
   quota?: number
   used_quota?: number
@@ -43,7 +46,7 @@ export interface AuthUser {
   aff_count?: number
   aff_quota?: number
   aff_history_quota?: number
-  inviter_id?: number
+  inviter_id?: string
   github_id?: string
   discord_id?: string
   oidc_id?: string

@@ -100,7 +100,7 @@ beforeEach(() => {
   useAuthStore.setState({
     auth: {
       ...originalAuth,
-      user: { id: 1, username: 'root', role: ROLE.SUPER_ADMIN },
+      user: { id: '1', username: 'root', role: ROLE.SUPER_ADMIN },
     },
   })
 })
@@ -354,7 +354,7 @@ it('disables channel mutations and tests for a read-only operator', async () => 
     auth: {
       ...originalAuth,
       user: {
-        id: 2,
+        id: '2',
         username: 'reader',
         role: ROLE.ADMIN,
         permissions: { admin_permissions: { channel: { read: true } } },

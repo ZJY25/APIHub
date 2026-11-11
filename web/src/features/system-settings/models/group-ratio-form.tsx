@@ -119,6 +119,11 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                 'Edit group settings as JSON. Changes are shared with the visual editor.'
               )}
         </p>
+        <p className='text-muted-foreground text-sm' data-testid='group-ratio-notice'>
+          {t(
+            'Group ratios no longer affect billing: every request is billed with a ratio of 1.'
+          )}
+        </p>
         <div className='flex shrink-0 gap-2'>
           <Button
             variant='outline'

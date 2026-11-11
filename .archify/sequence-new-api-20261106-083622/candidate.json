@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "一次 /v1/chat/completions 请求",
+    "locale": "zh-CN",
+    "output": ".archify/sequence-new-api-20261106-083622/new-api-request-sequence.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:ZJY25/APIHub.git",
+      "provider": "github",
+      "link_mode": "local-only",
+      "revision": "764cffa8f873af6ccc3fb39cf562dc74fa06b88b"
+    }
+  },
+  "participants": [
+    { "id": "client", "type": "external", "label": "AI 客户端", "sublabel": "OpenAI SDK" },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "Gin 网关",
+      "sublabel": "router + middleware",
+      "sources": [
+        { "path": "router/relay-router.go", "line": 71, "end_line": 92 },
+        { "path": "middleware/auth.go", "line": 528, "end_line": 572 }
+      ]
+    },
+    {
+      "id": "store",
+      "type": "backend",
+      "label": "Model 层",
+      "sublabel": "令牌 / 渠道 / 额度",
+      "sources": [
+        { "path": "model/channel_cache.go", "line": 117, "end_line": 138 },
+        { "path": "model/log.go", "line": 339 }
+      ]
+    },
+    {
+      "id": "service",
+      "type": "backend",
+      "label": "业务服务",
+      "sublabel": "渠道选择 / 计费",
+      "sources": [
+        { "path": "middleware/distributor.go", "line": 100, "end_line": 119 },
+        { "path": "service/quota.go", "line": 433, "end_line": 478 }
+      ]
+    },
+    {
+      "id": "core",
+      "type": "backend",
+      "label": "Relay 核心",
+      "sublabel": "协议处理",
+      "sources": [{ "path": "controller/relay.go", "line": 160, "end_line": 215 }]
+    },
+    {
+      "id": "adaptor",
+      "type": "backend",
+      "label": "渠道适配器",
+      "sublabel": "openai / claude",
+      "sources": [{ "path": "relay/relay_adaptor.go", "line": 50, "end_line": 61 }]
+    },
+    { "id": "upstream", "type": "external", "label": "上游供应商", "sublabel": "HTTPS / SSE" },
+    {
+      "id": "logdb",
+      "type": "database",
+      "label": "日志库",
+      "sublabel": "消费日志",
+      "sources": [
+        { "path": "model/log.go", "line": 339 },
+        { "path": "model/main.go", "line": 235, "end_line": 245 }
+      ]
+    }
+  ],
+  "segments": [
+    { "from": 150, "to": 286, "label": "接入与鉴权" },
+    { "from": 292, "to": 406, "label": "渠道选择" },
+    { "from": 412, "to": 500, "label": "预扣额度" },
+    { "from": 506, "to": 634, "label": "上游调用" },
+    { "from": 640, "to": 790, "label": "结算与响应" }
+  ],
+  "messages": [
+    { "id": "chat-request", "from": "client", "to": "gateway", "y": 160, "label": "POST /v1/chat/completions", "variant": "emphasis" },
+    {
+      "id": "token-auth",
+      "from": "gateway",
+      "to": "store",
+      "y": 195,
+      "label": "TokenAuth 校验令牌",
+      "variant": "security",
+      "note": "ValidateUserToken + GetUserCache：校验 IP 白名单、分组与令牌额度"
+    },
+    { "id": "token-result", "from": "store", "to": "gateway", "y": 272, "label": "令牌 / 用户信息", "variant": "return" },
+    {
+      "id": "distribute",
+      "from": "gateway",
+      "to": "service",
+      "y": 304,
+      "label": "Distribute：选择渠道",
+      "note": "按分组、模型、请求路径与插件身份过滤候选渠道"
+    },
+    { "id": "read-cache", "from": "service", "to": "store", "y": 358, "label": "读取渠道缓存" },
+    { "id": "channel-list", "from": "store", "to": "service", "y": 390, "label": "候选渠道 + 优先级", "variant": "return" },
+    { "id": "build-context", "from": "gateway", "to": "core", "y": 422, "label": "Relay()：构建 RelayInfo" },
+    { "id": "pre-consume", "from": "core", "to": "service", "y": 454, "label": "预扣额度 / 价格计算", "variant": "security" },
+    { "id": "deduct", "from": "service", "to": "store", "y": 486, "label": "扣减钱包与令牌额度" },
+    { "id": "forward", "from": "core", "to": "adaptor", "y": 518, "label": "协议转换后转发", "variant": "emphasis" },
+    { "id": "upstream-call", "from": "adaptor", "to": "upstream", "y": 550, "label": "HTTPS 请求", "variant": "emphasis" },
+    { "id": "sse-stream", "from": "upstream", "to": "adaptor", "y": 582, "label": "SSE 流式响应", "variant": "return" },
+    { "id": "convert-back", "from": "adaptor", "to": "core", "y": 614, "label": "转换为客户端协议", "variant": "return" },
+    { "id": "relay-response", "from": "core", "to": "gateway", "y": 646, "label": "回流响应", "variant": "return" },
+    { "id": "client-response", "from": "gateway", "to": "client", "y": 678, "label": "SSE / JSON 响应", "variant": "return" },
+    { "id": "settle", "from": "core", "to": "service", "y": 710, "label": "结算差额" },
+    { "id": "write-quota", "from": "service", "to": "store", "y": 742, "label": "扣减 / 记录用量" },
+    { "id": "write-log", "from": "store", "to": "logdb", "y": 774, "label": "写消费日志", "variant": "dashed" }
+  ],
+  "activations": [
+    { "participant": "gateway", "from": 158, "to": 684, "type": "backend" },
+    { "participant": "store", "from": 190, "to": 284, "type": "backend" },
+    { "participant": "store", "from": 354, "to": 400, "type": "backend" },
+    { "participant": "store", "from": 482, "to": 496, "type": "backend" },
+    { "participant": "store", "from": 738, "to": 780, "type": "backend" },
+    { "participant": "service", "from": 300, "to": 410, "type": "backend" },
+    { "participant": "service", "from": 450, "to": 498, "type": "backend" },
+    { "participant": "service", "from": 706, "to": 750, "type": "backend" },
+    { "participant": "core", "from": 420, "to": 658, "type": "backend" },
+    { "participant": "adaptor", "from": 514, "to": 628, "type": "backend" },
+    { "participant": "upstream", "from": 546, "to": 590, "type": "external" },
+    { "participant": "logdb", "from": 738, "to": 780, "type": "database" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "接入与鉴权",
+      "items": [
+        "TokenAuth 支持 Bearer、x-api-key、mj-api-secret 与 Gemini ?key=",
+        "令牌通过后加载用户缓存，再交给渠道分发",
+        "全程按请求 ID 记录日志与性能指标"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "渠道选择与协议",
+      "items": [
+        "Distribute 从 group→model→channels 内存缓存中选渠道",
+        "Relay 核心按 relayFormat 选择 chat / claude / gemini 处理器",
+        "适配器完成协议转换并保留流式 SSE"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "计费闭环",
+      "items": [
+        "请求前预扣额度，失败时自动退款",
+        "响应结束后按实际用量结算差额",
+        "用量与消费日志写入日志库"
+      ]
+    }
+  ]
+}

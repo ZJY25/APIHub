@@ -69,7 +69,7 @@ async function renderEditor(fixture: EditorFixture = {}) {
   if (fixture.issues) {
     useAuthStore
       .getState()
-      .auth.setUser({ id: 1, username: 'root', role: ROLE.SUPER_ADMIN })
+      .auth.setUser({ id: '1', username: 'root', role: ROLE.SUPER_ADMIN })
   }
   const modelRatio = JSON.stringify({
     'gpt-4.1-mini': 0.2,

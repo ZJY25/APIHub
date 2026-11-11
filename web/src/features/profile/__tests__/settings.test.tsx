@@ -27,7 +27,7 @@ import { NotificationTab } from '../components/tabs/notification-tab'
 import type { UserProfile } from '../types'
 
 const profile: UserProfile = {
-  id: 1,
+  id: '1',
   username: 'alice',
   display_name: 'Alice',
   role: 1,

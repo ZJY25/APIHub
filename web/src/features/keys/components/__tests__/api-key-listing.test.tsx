@@ -212,7 +212,7 @@ it('shows unlimited with cumulative usage and explains it on demand', async () =
   )
 })
 
-it('keeps small custom-currency amounts exact and shows full values in the detail', async () => {
+it('rounds small custom-currency amounts to two decimals in the detail', async () => {
   useSystemConfigStore.getState().setConfig({
     currency: {
       ...DEFAULT_CURRENCY_CONFIG,
@@ -225,12 +225,11 @@ it('keeps small custom-currency amounts exact and shows full values in the detai
     screen.getByRole('columnheader', { name: 'Quota (🐱)' })
   ).toBeInTheDocument()
   const button = screen.getByRole('button')
-  expect(button).toHaveTextContent('0.0038')
+  expect(button).toHaveTextContent('0.01')
   expect(button).not.toHaveTextContent('🐱')
   await userEvent.click(button)
   const detail = await screen.findByRole('dialog')
-  expect(within(detail).getByText('0.0022')).toBeInTheDocument()
-  expect(within(detail).getByText('0.006')).toBeInTheDocument()
+  expect(within(detail).getAllByText('0.01')).toHaveLength(3)
 })
 
 it.each([

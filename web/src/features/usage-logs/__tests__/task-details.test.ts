@@ -24,7 +24,7 @@ import type { TaskLog } from '../types'
 
 const task: TaskLog = {
   id: 1,
-  user_id: 7,
+  user_id: '7',
   platform: 'document-parser',
   task_id: 'task_public',
   action: 'GENERATE',

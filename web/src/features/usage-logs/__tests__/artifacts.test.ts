@@ -42,7 +42,7 @@ function artifactContentUrl(
 function taskFixture(overrides: Partial<TaskLog> = {}): TaskLog {
   return {
     id: 1,
-    user_id: 7,
+    user_id: '7',
     platform: 'openrouter',
     task_id: 'task-public',
     action: 'generate',

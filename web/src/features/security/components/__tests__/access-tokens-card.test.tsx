@@ -121,7 +121,7 @@ function verifyCalls() {
 
 beforeEach(() => {
   proofCount = 0
-  useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
+  useAuthStore.getState().auth.setUser({ id: '1', username: 'admin', role: 100 })
   vi.stubGlobal('localStorage', {
     getItem: () => null,
     setItem: () => undefined,
@@ -437,7 +437,7 @@ describe('access tokens card', () => {
     await act(async () => {
       useAuthStore
         .getState()
-        .auth.setUser({ id: 2, username: 'other-user', role: 100 })
+        .auth.setUser({ id: '2', username: 'other-user', role: 100 })
     })
     expect(signal?.aborted).toBe(true)
     await act(async () => {

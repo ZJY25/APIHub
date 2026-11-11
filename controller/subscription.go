@@ -348,7 +348,7 @@ func AdminUpdateSubscriptionPlanStatus(c *gin.Context) {
 }
 
 type AdminBindSubscriptionRequest struct {
-	UserId int `json:"user_id"`
+	UserId int `json:"user_id,string"`
 	PlanId int `json:"plan_id"`
 }
 

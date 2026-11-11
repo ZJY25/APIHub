@@ -29,6 +29,7 @@ import {
   ListChecks,
   RefreshCw,
   ArrowUpFromLine,
+  Wallet,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -62,6 +63,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import {
   handleDeleteAllDisabled,
   handleFixAbilities,
+  handleSyncRootWallet,
   handleTestAllChannels,
   handleUpdateAllBalances,
 } from '../lib'
@@ -231,6 +233,19 @@ export function ChannelsPrimaryButtons() {
                 <DollarSign className='h-4 w-4' />
               </DropdownMenuShortcut>
             </DropdownMenuItem>
+
+            {currentUser?.role === 100 ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  handleSyncRootWallet(queryClient)
+                }}
+              >
+                {t('Sync Root Wallet')}
+                <DropdownMenuShortcut>
+                  <Wallet className='h-4 w-4' />
+                </DropdownMenuShortcut>
+              </DropdownMenuItem>
+            ) : null}
 
             <DropdownMenuSeparator />
 

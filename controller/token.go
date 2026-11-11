@@ -1,7 +1,9 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -11,11 +13,13 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 )
 
 type tokenAutoGroupsInput struct {
@@ -37,6 +41,8 @@ type tokenRequest struct {
 	AutoGroups tokenAutoGroupsInput `json:"auto_groups"`
 	// 指针区分“未传”和显式 false：新建时未传即开启，更新时未传则保留原值。
 	AllowUserQuotaQuery *bool `json:"allow_user_quota_query"`
+	// 指针区分“未传”和 project_id=0（个人密钥）；未传时更新保留原绑定。
+	ProjectId *int `json:"project_id"`
 }
 
 type tokenResponse struct {
@@ -126,6 +132,38 @@ func setTokenAutoGroups(c *gin.Context, token *model.Token, groups []string) boo
 		common.ApiError(c, err)
 		return false
 	}
+	return true
+}
+
+// applyTokenOrgPolicy compiles the organization policy of the key into its
+// org_version and model_whitelist snapshot. A disabled unit or a project the
+// user no longer belongs to refuses the issuance.
+func applyTokenOrgPolicy(c *gin.Context, token *model.Token) bool {
+	var requested []string
+	if token.ModelLimitsEnabled {
+		for name := range token.GetModelLimitsMap() {
+			requested = append(requested, name)
+		}
+		slices.Sort(requested)
+	}
+	policy, err := authz.CompileOrgPolicy(token.UserId, token.ProjectId, requested)
+	if err != nil {
+		switch {
+		case errors.Is(err, authz.ErrOrgUnitDisabled):
+			common.ApiErrorMsg(c, "the organization unit of this user is disabled")
+		case errors.Is(err, authz.ErrProjectMemberRequired):
+			common.ApiErrorMsg(c, "you are not a member of this project")
+		case errors.Is(err, model.ErrProjectDisabled):
+			common.ApiErrorMsg(c, "project is closed")
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			common.ApiErrorMsg(c, "project not found")
+		default:
+			common.ApiError(c, err)
+		}
+		return false
+	}
+	token.OrgVersion = policy.Version
+	token.ModelWhitelist = authz.MarshalModelWhitelist(policy.ModelWhitelist)
 	return true
 }
 
@@ -347,6 +385,10 @@ func AddToken(c *gin.Context) {
 		common.SysLog(common.LogText("failed to generate token key: %s", err.Error()))
 		return
 	}
+	projectID := 0
+	if request.ProjectId != nil {
+		projectID = *request.ProjectId
+	}
 	cleanToken := model.Token{
 		UserId:             c.GetInt("id"),
 		Name:               token.Name,
@@ -362,8 +404,12 @@ func AddToken(c *gin.Context) {
 		Group:              token.Group,
 		CrossGroupRetry:    token.CrossGroupRetry,
 		AutoGroups:         token.AutoGroups,
+		ProjectId:          projectID,
 	}
 	cleanToken.AllowUserQuotaQuery = request.AllowUserQuotaQuery == nil || *request.AllowUserQuotaQuery
+	if !applyTokenOrgPolicy(c, &cleanToken) {
+		return
+	}
 	err = cleanToken.Insert()
 	if err != nil {
 		common.ApiError(c, err)
@@ -469,6 +515,12 @@ func UpdateToken(c *gin.Context) {
 				return
 			}
 		}
+		if request.ProjectId != nil {
+			cleanToken.ProjectId = *request.ProjectId
+		}
+		if !applyTokenOrgPolicy(c, cleanToken) {
+			return
+		}
 	}
 	err = cleanToken.Update()
 	if err != nil {
@@ -496,6 +548,7 @@ func UpdateToken(c *gin.Context) {
 			{"group", previous.Group != cleanToken.Group},
 			{"cross_group_retry", previous.CrossGroupRetry != cleanToken.CrossGroupRetry},
 			{"auto_groups", previous.AutoGroups != cleanToken.AutoGroups},
+			{"project_id", previous.ProjectId != cleanToken.ProjectId},
 		} {
 			if field.changed {
 				changedFields = append(changedFields, field.name)

@@ -144,7 +144,7 @@ it('lets a pending login switch from Passkey to 2FA without using authenticated 
     access_token: 'verified-login',
     token_type: 'Bearer',
     access_expires_at: Math.floor(Date.now() / 1000) + 900,
-    user: { id: 42, username: 'user', role: 1 },
+    user: { id: '42', username: 'user', role: 1 },
     session: {
       sid: 'new-session',
       current: true,

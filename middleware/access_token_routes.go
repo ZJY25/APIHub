@@ -105,22 +105,10 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/oauth/bindings":                 accessTokenScopeRule("account_security:read"),
 	"DELETE /api/user/oauth/bindings/:provider_id": accessTokenScopeRule("account_security:write"),
 
-	// router/api-router.go: /api/user (admin)
-	"GET /api/user/":                                   accessTokenScopeRule("user:read"),
-	"GET /api/user/topup":                              accessTokenScopeRule("billing:read"),
-	"POST /api/user/topup/complete":                    accessTokenScopeRule("billing:write"),
-	"GET /api/user/search":                             accessTokenScopeRule("user:read"),
-	"GET /api/user/:id/oauth/bindings":                 accessTokenScopeRule("user:read"),
-	"DELETE /api/user/:id/oauth/bindings/:provider_id": accessTokenScopeRule("user:write"),
-	"DELETE /api/user/:id/bindings/:binding_type":      accessTokenScopeRule("user:write"),
-	"GET /api/user/:id":                                accessTokenScopeRule("user:read"),
-	"POST /api/user/":                                  accessTokenScopeRule("user:write"),
-	"POST /api/user/manage":                            accessTokenScopeRule("user:write"),
-	"PUT /api/user/":                                   accessTokenScopeRule("user:write"),
-	"DELETE /api/user/:id":                             accessTokenScopeRule("user:write"),
-	"DELETE /api/user/:id/reset_passkey":               accessTokenScopeRule("user:write"),
-	"GET /api/user/2fa/stats":                          accessTokenScopeRule("user:read"),
-	"DELETE /api/user/:id/2fa":                         accessTokenScopeRule("user:write"),
+	// router/api-router.go: /api/user (admin) — top-up routes stay AdminAuth-guarded.
+	// The remaining user routes declare their own permission scope when registered.
+	"GET /api/user/topup":           accessTokenScopeRule("billing:read"),
+	"POST /api/user/topup/complete": accessTokenScopeRule("billing:write"),
 
 	// router/api-router.go: /api/subscription
 	"GET /api/subscription/plans":                                    accessTokenScopeRule("wallet:read"),
@@ -143,26 +131,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/subscription/admin/user_subscriptions/:id/invalidate": accessTokenScopeRule("billing:write"),
 	"DELETE /api/subscription/admin/user_subscriptions/:id":          accessTokenScopeRule("billing:write"),
 
-	// router/api-router.go: /api/option
-	"GET /api/option/":                                           accessTokenScopeRule("option:read"),
-	"GET /api/option/request_policy":                             accessTokenScopeRule("option:read"),
-	"PATCH /api/option/request_policy":                           accessTokenScopeRule("option:write"),
-	"PUT /api/option/":                                           accessTokenScopeRule("option:write"),
-	"PUT /api/option/passkey/domains":                            accessTokenScopeRule("option:write"),
-	"GET /api/option/model_pricing":                              accessTokenScopeRule("option:read"),
-	"GET /api/option/model_pricing/issues":                       accessTokenScopeRule("option:read"),
-	"PATCH /api/option/model_pricing":                            accessTokenScopeRule("option:write"),
-	"POST /api/option/model_pricing/convert":                     accessTokenScopeRule("option:read"),
-	"POST /api/option/model_pricing/preview":                     accessTokenScopeRule("option:read"),
-	"POST /api/option/payment_compliance":                        accessTokenSessionRule,
-	"GET /api/option/channel_affinity_cache":                     accessTokenScopeRule("option:read"),
-	"DELETE /api/option/channel_affinity_cache":                  accessTokenScopeRule("option:write"),
-	"POST /api/option/rest_model_ratio":                          accessTokenScopeRule("option:write"),
-	"GET /api/option/waffo-pancake/catalog":                      accessTokenScopeRule("option:read"),
-	"POST /api/option/waffo-pancake/pair":                        accessTokenScopeRule("option:write"),
-	"POST /api/option/waffo-pancake/save":                        accessTokenScopeRule("option:write"),
-	"POST /api/option/waffo-pancake/subscription-product":        accessTokenScopeRule("option:write"),
-	"GET /api/option/waffo-pancake/subscription-product-options": accessTokenScopeRule("option:read"),
+	// router/api-router.go: /api/option — routes declare option scopes; the
+	// payment compliance confirmation stays session-only under RootAuth.
+	"POST /api/option/payment_compliance": accessTokenSessionRule,
 
 	// router/api-router.go: /api/custom-oauth-provider, /api/ratio_sync
 	"POST /api/custom-oauth-provider/discovery": accessTokenScopeRule("option:write"),
@@ -210,6 +181,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 
 	// router/authz-router.go
 	"GET /api/authz/catalog": accessTokenScopeRule("user:read"),
+	"GET /api/authz/me":      accessTokenAnyRule,
 
 	// router/api-router.go: /api/token
 	"GET /api/token/":            accessTokenScopeRule("api_key:read"),
@@ -233,22 +205,17 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"DELETE /api/redemption/invalid": accessTokenScopeRule("redemption:write"),
 	"DELETE /api/redemption/:id":     accessTokenScopeRule("redemption:write"),
 
-	// router/api-router.go: /api/audit, /api/log, /api/data
-	"GET /api/audit/self":                       accessTokenScopeRule("usage:read"),
-	"GET /api/log/":                             accessTokenScopeRule("log:read"),
-	"GET /api/log/stat":                         accessTokenScopeRule("log:read"),
-	"GET /api/log/self/stat":                    accessTokenScopeRule("usage:read"),
-	"GET /api/log/channel_affinity_usage_cache": accessTokenScopeRule("log:read"),
-	"GET /api/log/search":                       accessTokenScopeRule("log:read"),
-	"GET /api/log/self":                         accessTokenScopeRule("usage:read"),
-	"GET /api/log/self/search":                  accessTokenScopeRule("usage:read"),
-	"GET /api/log/export":                       accessTokenScopeRule("log:read"),
-	"GET /api/log/self/export":                  accessTokenScopeRule("usage:read"),
-	"GET /api/data/":                            accessTokenScopeRule("log:read"),
-	"GET /api/data/users":                       accessTokenScopeRule("log:read"),
-	"GET /api/data/self":                        accessTokenScopeRule("usage:read"),
-	"GET /api/data/flow":                        accessTokenScopeRule("log:read"),
-	"GET /api/data/flow/self":                   accessTokenScopeRule("usage:read"),
+	// router/api-router.go: /api/log (admin log routes declare their own scope)
+	"GET /api/audit/self":      accessTokenScopeRule("usage:read"),
+	"GET /api/log/self/stat":   accessTokenScopeRule("usage:read"),
+	"GET /api/log/self":        accessTokenScopeRule("usage:read"),
+	"GET /api/log/self/search": accessTokenScopeRule("usage:read"),
+	"GET /api/log/self/export": accessTokenScopeRule("usage:read"),
+	"GET /api/data/":           accessTokenScopeRule("log:read"),
+	"GET /api/data/users":      accessTokenScopeRule("log:read"),
+	"GET /api/data/self":       accessTokenScopeRule("usage:read"),
+	"GET /api/data/flow":       accessTokenScopeRule("log:read"),
+	"GET /api/data/flow/self":  accessTokenScopeRule("usage:read"),
 
 	// router/api-router.go: /api/group, /api/prefill_group
 	"GET /api/group/":               accessTokenScopeRule("group:read"),
@@ -264,25 +231,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/task":                    accessTokenScopeRule("log:read"),
 	"GET /api/task/:task_id/artifacts": accessTokenScopeRule("usage:read"),
 
-	// router/api-router.go: /api/vendors, /api/models (admin)
-	"POST /api/vendors/operations/preview":  accessTokenScopeRule("model:read"),
-	"POST /api/vendors/operations":          accessTokenScopeRule("model:write"),
-	"GET /api/vendors/":                     accessTokenScopeRule("model:read"),
-	"GET /api/vendors/search":               accessTokenScopeRule("model:read"),
-	"GET /api/vendors/:id":                  accessTokenScopeRule("model:read"),
-	"POST /api/vendors/":                    accessTokenScopeRule("model:write"),
-	"PUT /api/vendors/":                     accessTokenScopeRule("model:write"),
-	"DELETE /api/vendors/:id":               accessTokenScopeRule("model:write"),
-	"GET /api/models/sync_upstream/preview": accessTokenScopeRule("model:read"),
-	"POST /api/models/sync_upstream":        accessTokenScopeRule("model:write"),
-	"POST /api/models/delete":               accessTokenScopeRule("model:write"),
-	"GET /api/models/missing":               accessTokenScopeRule("model:read"),
-	"GET /api/models/":                      accessTokenScopeRule("model:read"),
-	"GET /api/models/search":                accessTokenScopeRule("model:read"),
-	"GET /api/models/:id":                   accessTokenScopeRule("model:read"),
-	"POST /api/models/":                     accessTokenScopeRule("model:write"),
-	"PUT /api/models/":                      accessTokenScopeRule("model:write"),
-	"DELETE /api/models/:id":                accessTokenScopeRule("model:write"),
+	// router/api-router.go: /api/vendors, /api/models (admin) — routes declare model scopes
 
 	// router/api-router.go: /api/deployments
 	"GET /api/deployments/settings":                     accessTokenScopeRule("deployment:read"),

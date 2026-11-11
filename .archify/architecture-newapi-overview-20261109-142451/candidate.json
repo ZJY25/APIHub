@@ -1,0 +1,313 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "new-api 项目整体架构",
+    "locale": "zh-CN",
+    "output": ".archify/architecture-newapi-overview-20261109-142451/newapi-overview.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "git@github.com:ZJY25/APIHub.git",
+      "link_mode": "local-only",
+      "revision": "764cffa8f873af6ccc3fb39cf562dc74fa06b88b"
+    }
+  },
+  "components": [
+    {
+      "id": "clients",
+      "type": "external",
+      "label": "第三方客户端",
+      "sublabel": "OpenAI / Claude / Gemini SDK",
+      "pos": [40, 120],
+      "size": [160, 66]
+    },
+    {
+      "id": "web",
+      "type": "frontend",
+      "label": "管理后台 SPA",
+      "sublabel": "React 19 · TanStack Router",
+      "pos": [40, 400],
+      "size": [160, 66],
+      "sources": [
+        { "path": "web/src/main.tsx", "line": 19, "end_line": 22, "label": "前端入口" }
+      ]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "缓存 · 会话 · 可选",
+      "pos": [40, 255],
+      "size": [160, 66],
+      "sources": [
+        { "path": "common/redis.go", "line": 24, "end_line": 29, "label": "未配置即关闭" }
+      ]
+    },
+    {
+      "id": "gateway",
+      "type": "backend",
+      "label": "Gin 网关 + 中间件",
+      "sublabel": "鉴权 · 限流 · 审计",
+      "tag": "单进程",
+      "pos": [270, 260],
+      "size": [170, 74],
+      "sources": [
+        { "path": "main.go", "line": 180, "end_line": 199, "label": "Gin 引擎与全局中间件" },
+        { "path": "router/main.go", "line": 15, "end_line": 22, "label": "路由装配" }
+      ]
+    },
+    {
+      "id": "controllers",
+      "type": "backend",
+      "label": "Controller 层",
+      "sublabel": "/api 管理 · /v1 转发",
+      "pos": [520, 260],
+      "size": [160, 74],
+      "sources": [
+        { "path": "router/api-router.go", "line": 17, "end_line": 24, "label": "管理接口" },
+        { "path": "controller/relay.go", "line": 72, "end_line": 80, "label": "转发入口" }
+      ]
+    },
+    {
+      "id": "authz",
+      "type": "security",
+      "label": "Casbin 授权",
+      "sublabel": "RBAC · 组织/额度",
+      "pos": [520, 90],
+      "size": [160, 66],
+      "sources": [
+        { "path": "service/authz/enforcer.go", "line": 19, "end_line": 31, "label": "Casbin 模型" },
+        { "path": "main.go", "line": 308, "end_line": 311, "label": "启动初始化" }
+      ]
+    },
+    {
+      "id": "relay",
+      "type": "backend",
+      "label": "Relay 核心",
+      "sublabel": "协议处理器 · SSE 流式",
+      "pos": [760, 260],
+      "size": [150, 74],
+      "sources": [
+        { "path": "controller/relay.go", "line": 35, "end_line": 60, "label": "按模式分派" },
+        { "path": "relay/relay_adaptor.go", "line": 50, "end_line": 80, "label": "适配器选择" }
+      ]
+    },
+    {
+      "id": "adaptors",
+      "type": "backend",
+      "label": "渠道适配器",
+      "sublabel": "40+ 上游协议",
+      "pos": [990, 260],
+      "size": [150, 74],
+      "sources": [
+        { "path": "relay/relay_adaptor.go", "line": 9, "end_line": 46, "label": "渠道注册" }
+      ]
+    },
+    {
+      "id": "kitmodules",
+      "type": "backend",
+      "label": "relaykit / tokenkit",
+      "sublabel": "协议 DTO · Token 计数",
+      "tag": "独立模块",
+      "pos": [990, 90],
+      "size": [190, 66],
+      "sources": [
+        { "path": "relaykit/go.mod", "line": 1, "end_line": 3, "label": "relaykit 模块" },
+        { "path": "tokenkit/go.mod", "line": 1, "end_line": 3, "label": "tokenkit 模块" }
+      ]
+    },
+    {
+      "id": "upstream",
+      "type": "external",
+      "label": "上游 AI 提供商",
+      "sublabel": "OpenAI · Anthropic · Gemini …",
+      "pos": [1220, 260],
+      "size": [150, 74]
+    },
+    {
+      "id": "billing",
+      "type": "backend",
+      "label": "计费与额度",
+      "sublabel": "预扣 · 结算 · 退款",
+      "pos": [760, 430],
+      "size": [160, 66],
+      "sources": [
+        { "path": "service/billing.go", "line": 20, "end_line": 24, "label": "计费会话" },
+        { "path": "service/quota.go", "line": 406, "end_line": 433, "label": "预扣与结算" }
+      ]
+    },
+    {
+      "id": "maindb",
+      "type": "database",
+      "label": "主数据库",
+      "sublabel": "SQLite / MySQL / PostgreSQL",
+      "pos": [500, 570],
+      "size": [190, 70],
+      "sources": [
+        { "path": "model/main.go", "line": 181, "end_line": 183, "label": "SQLite 回退" },
+        { "path": "model/main.go", "line": 186, "end_line": 213, "label": "主库初始化" }
+      ]
+    },
+    {
+      "id": "logdb",
+      "type": "database",
+      "label": "日志数据库",
+      "sublabel": "可独立配置 · ClickHouse",
+      "pos": [950, 570],
+      "size": [200, 70],
+      "sources": [
+        { "path": "model/main.go", "line": 235, "end_line": 258, "label": "日志库初始化" },
+        { "path": "model/main.go", "line": 16, "end_line": 19, "label": "数据库驱动" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Go 单进程服务",
+      "wraps": ["gateway", "controllers", "authz", "relay", "adaptors", "kitmodules", "billing"],
+      "pad": 18
+    }
+  ],
+  "connections": [
+    {
+      "id": "clients-to-gateway",
+      "from": "clients",
+      "to": "gateway",
+      "label": "模型调用",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "web-to-gateway",
+      "from": "web",
+      "to": "gateway",
+      "label": "管理请求",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "gateway-to-redis",
+      "from": "gateway",
+      "to": "redis",
+      "label": "缓存",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "gateway-to-controllers",
+      "from": "gateway",
+      "to": "controllers",
+      "label": "路由分发",
+      "variant": "emphasis"
+    },
+    {
+      "id": "controllers-to-authz",
+      "from": "controllers",
+      "to": "authz",
+      "label": "权限校验",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "controllers-to-relay",
+      "from": "controllers",
+      "to": "relay",
+      "label": "转发请求",
+      "variant": "emphasis"
+    },
+    {
+      "id": "relay-to-adaptors",
+      "from": "relay",
+      "to": "adaptors",
+      "label": "渠道选择",
+      "variant": "emphasis"
+    },
+    {
+      "id": "adaptors-to-upstream",
+      "from": "adaptors",
+      "to": "upstream",
+      "label": "上游请求",
+      "variant": "emphasis"
+    },
+    {
+      "id": "adaptors-to-kitmodules",
+      "from": "adaptors",
+      "to": "kitmodules",
+      "label": "协议转换",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "relay-to-billing",
+      "from": "relay",
+      "to": "billing",
+      "label": "预扣结算",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "billing-to-maindb",
+      "from": "billing",
+      "to": "maindb",
+      "label": "额度落库",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "controllers-to-maindb",
+      "from": "controllers",
+      "to": "maindb",
+      "label": "GORM 读写",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "relay-to-logdb",
+      "from": "relay",
+      "to": "logdb",
+      "label": "消费日志",
+      "fromSide": "right",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "入口与前端",
+      "items": [
+        "Gin 单端口同时服务 /api 管理面、/v1 转发面与内嵌 web/dist",
+        "全局中间件：请求 ID、i18n、panic 恢复、CORS、限流与审计"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "转发链路",
+      "items": [
+        "Token 鉴权、组织策略、请求限流后进入渠道选择",
+        "渠道选择按模型与分组匹配，支持固定渠道，随后由协议适配器转发",
+        "响应以 SSE 流式回传，结束后统一结算额度"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "计费与存储",
+      "items": [
+        "转发前预扣额度，成功结算、失败退款",
+        "主库兼容 SQLite / MySQL / PostgreSQL，日志库可独立配置并支持 ClickHouse",
+        "未配置 Redis 时退化为进程内缓存"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "扩展与后台任务",
+      "items": [
+        "plugins/tasks 通过 moejs 运行 JavaScript 任务插件",
+        "进程内系统任务：渠道测试、上游模型同步、异步任务轮询、订阅额度重置",
+        "relaykit 与 tokenkit 为可独立构建的 Go 模块，不依赖主模块"
+      ]
+    }
+  ]
+}

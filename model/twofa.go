@@ -13,7 +13,7 @@ import (
 // TwoFA 用户2FA设置表
 type TwoFA struct {
 	Id             int            `json:"id" gorm:"primaryKey"`
-	UserId         int            `json:"user_id" gorm:"unique;not null;index"`
+	UserId         int            `json:"user_id,string" gorm:"type:bigint;unique;not null;index"`
 	Secret         string         `json:"-" gorm:"type:varchar(255);not null"` // TOTP密钥，不返回给前端
 	IsEnabled      bool           `json:"is_enabled"`
 	FailedAttempts int            `json:"failed_attempts" gorm:"default:0"`
@@ -27,7 +27,7 @@ type TwoFA struct {
 // TwoFABackupCode 备用码使用记录表
 type TwoFABackupCode struct {
 	Id        int            `json:"id" gorm:"primaryKey"`
-	UserId    int            `json:"user_id" gorm:"not null;index"`
+	UserId    int            `json:"user_id,string" gorm:"type:bigint;not null;index"`
 	CodeHash  string         `json:"-" gorm:"type:varchar(255);not null"` // 备用码哈希
 	IsUsed    bool           `json:"is_used"`
 	UsedAt    *time.Time     `json:"used_at,omitempty"`

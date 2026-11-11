@@ -48,6 +48,10 @@ const (
 	MsgRelayRetryGetChannelFailed        = "relay.retry_get_channel_failed"
 	MsgRelayRetryNoAvailableChannel      = "relay.retry_no_available_channel"
 	MsgRelayAccessTokenUnsupported       = "relay.access_token_unsupported"
+	MsgOrgUnitDisabled                   = "org.unit_disabled"
+	MsgOrgProjectClosed                  = "org.project_closed"
+	MsgOrgProjectMembershipRequired      = "org.project_membership_required"
+	MsgOrgModelNotAllowed                = "org.model_not_allowed"
 )
 
 // Emails and the name of the token created at registration, in the

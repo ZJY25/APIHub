@@ -33,7 +33,7 @@ export const userRoleSchema = z.number()
 export type UserRole = z.infer<typeof userRoleSchema>
 
 export const userSchema = z.object({
-  id: z.number(),
+  id: z.string(),
   username: z.string(),
   display_name: z.string(),
   password: z.string().optional(),
@@ -50,7 +50,7 @@ export const userSchema = z.object({
   aff_count: z.number().optional(),
   aff_quota: z.number().optional(),
   aff_history_quota: z.number().optional(),
-  inviter_id: z.number().optional(),
+  inviter_id: z.string().optional(),
   linux_do_id: z.string().optional(),
   status: userStatusSchema,
   role: userRoleSchema,
@@ -59,11 +59,63 @@ export const userSchema = z.object({
   last_login_at: z.number().optional(),
   DeletedAt: z.any().nullable().optional(),
   remark: z.string().optional(),
+  department_id: z.number().optional(),
+  team_id: z.number().optional(),
+  org_level: z.string().optional(),
   admin_permissions: z
     .record(z.string(), z.record(z.string(), z.boolean()))
     .optional(),
 })
 export type User = z.infer<typeof userSchema>
+
+export type OrgLevel = '' | 'dept_manager' | 'team_lead'
+
+export interface OrgTeam {
+  id: number
+  department_id: number
+  name: string
+  description?: string
+  status?: number
+  policy_version?: number
+  external_id?: string
+  source?: string
+  quota_allocated?: number
+  quota_granted?: number
+  member_count?: number
+}
+
+export interface OrgDepartment {
+  id: number
+  name: string
+  description?: string
+  status?: number
+  policy_version?: number
+  external_id?: string
+  source?: string
+  member_count?: number
+  teams?: OrgTeam[] | null
+}
+
+export interface ProjectMember {
+  user_id: string
+  username: string
+  display_name: string
+  role: string
+}
+
+export interface Project {
+  id: number
+  name: string
+  description?: string
+  department_id: number
+  owner_user_id?: string
+  status: number
+  policy_version?: number
+  quota_budget: number
+  quota_allocated: number
+  quota_remaining: number
+  members: ProjectMember[]
+}
 
 export const userListSchema = z.array(userSchema)
 
@@ -111,6 +163,8 @@ export interface SearchUsersParams {
   group?: string
   role?: string
   status?: string
+  department_id?: string
+  team_id?: string
   p?: number
   page_size?: number
   sort_by?: UserSortBy
@@ -122,7 +176,6 @@ export interface UserFormData {
   display_name: string
   password?: string
   role?: number // Only used when creating user
-  quota?: number // Only used when updating user
   group?: string // Only used when updating user
   remark?: string // Only used when updating user
   admin_permissions?: AdminPermissionMatrix
@@ -135,15 +188,6 @@ export type ManageUserAction =
   | 'disable'
   | 'delete'
   | 'add_quota'
-
-export type QuotaAdjustMode = 'add' | 'subtract' | 'override'
-
-export interface ManageUserQuotaPayload {
-  id: number
-  action: 'add_quota'
-  mode: QuotaAdjustMode
-  value: number
-}
 
 // ============================================================================
 // Dialog Types

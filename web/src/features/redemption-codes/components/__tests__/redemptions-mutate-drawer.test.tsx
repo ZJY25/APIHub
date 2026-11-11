@@ -71,7 +71,7 @@ let renderedDrawer: RenderedDrawer | null = null
 function redemption(id: number, quota = 500001): Redemption {
   return {
     id,
-    user_id: 1,
+    user_id: '1',
     name: `code-${id}`,
     key: `key-${id}`,
     status: 1,
@@ -79,7 +79,7 @@ function redemption(id: number, quota = 500001): Redemption {
     created_time: 1,
     redeemed_time: 0,
     expired_time: 0,
-    used_user_id: 0,
+    used_user_id: '0',
   }
 }
 

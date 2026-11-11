@@ -48,7 +48,7 @@ type AuthFlow struct {
 	Purpose    string     `json:"purpose" gorm:"type:varchar(32);not null;index:idx_auth_flow_purpose_expiry"`
 	Provider   string     `json:"provider,omitempty" gorm:"type:varchar(64)"`
 	Intent     string     `json:"intent,omitempty" gorm:"type:varchar(16)"`
-	UserId     int        `json:"user_id,omitempty" gorm:"index"`
+	UserId     int        `json:"user_id,string,omitempty" gorm:"type:bigint;index"`
 	SessionId  string     `json:"session_id,omitempty" gorm:"type:varchar(64);index"`
 	Payload    string     `json:"-" gorm:"type:text"`
 	CreatedAt  time.Time  `json:"created_at"`

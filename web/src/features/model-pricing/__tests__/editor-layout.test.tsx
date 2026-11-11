@@ -27,7 +27,7 @@ import {
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import { SettingsPageProvider } from '@/features/system-settings/components/settings-page-context'
 import { ModelPricingEditorPanel } from '@/features/system-settings/models/model-pricing-sheet'
@@ -35,6 +35,10 @@ import { ModelRatioForm } from '@/features/system-settings/models/model-ratio-fo
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { ModelPricingPanel } from '../model-pricing-panel'
 import type { PricingValues } from '../pricing'
@@ -43,6 +47,16 @@ const clients: QueryClient[] = []
 const originalColumnVisibility = localStorage.getItem(
   'model-ratio-column-visibility'
 )
+
+const USD_CURRENCY_CONFIG = {
+  ...DEFAULT_CURRENCY_CONFIG,
+  quotaDisplayType: 'USD' as const,
+  usdExchangeRate: 1,
+}
+
+beforeEach(() => {
+  useSystemConfigStore.getState().setConfig({ currency: USD_CURRENCY_CONFIG })
+})
 
 afterEach(() => {
   cleanup()
@@ -73,7 +87,7 @@ it.each(['none', 'standard', 'claude_ttl', 'openai_ttl'] as const)(
     const configured = { ModelRatio: 2 }
     useAuthStore
       .getState()
-      .auth.setUser({ id: 1, username: 'administrator', role: 100 })
+      .auth.setUser({ id: '1', username: 'administrator', role: 100 })
     usePricingPreferencesStore.setState({ currency: 'USD' })
     vi.spyOn(api, 'get').mockImplementation(async (url) => ({
       data: {

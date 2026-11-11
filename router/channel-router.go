@@ -52,6 +52,9 @@ func registerChannelRoutes(apiRouter *gin.RouterGroup) {
 	for _, route := range channelPermissionRoutes {
 		handlePermissionRoute(channelRoute, route.method, route.path, route.permission, route.handler)
 	}
+
+	handlePermissionRoute(channelRoute, http.MethodPost, "/balance/sync_root", authz.ChannelOperate,
+		middleware.RootAuth(), controller.SyncRootWalletFromChannelBalance)
 }
 
 var channelPermissionRoutes = []permissionRoute{

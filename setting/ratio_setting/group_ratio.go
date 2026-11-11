@@ -11,17 +11,13 @@ import (
 
 var defaultGroupRatio = map[string]float64{
 	"default": 1,
-	"vip":     1,
-	"svip":    1,
 }
 
 var groupRatioMap = types.NewRWMap[string, float64]()
 
-var defaultGroupGroupRatio = map[string]map[string]float64{
-	"vip": {
-		"edit_this": 0.9,
-	},
-}
+// Groups are routing labels only: billing always uses a ratio of 1, and the
+// map keeps the group names that channels, tokens and pricing may reference.
+var defaultGroupGroupRatio = map[string]map[string]float64{}
 
 var groupGroupRatioMap = types.NewRWMap[string, map[string]float64]()
 
@@ -73,36 +69,45 @@ func GroupRatio2JSONString() string {
 }
 
 func UpdateGroupRatioByJSONString(jsonStr string) error {
-	return types.LoadFromJsonString(groupRatioMap, jsonStr)
+	// Billing is group-independent: keep the configured group names so routing
+	// and token-group validation still work, but normalize every ratio to 1.
+	if err := types.LoadFromJsonString(groupRatioMap, jsonStr); err != nil {
+		return err
+	}
+	normalized := make(map[string]float64, len(groupRatioMap.ReadAll()))
+	for name := range groupRatioMap.ReadAll() {
+		normalized[name] = 1
+	}
+	return types.LoadFromJsonString(groupRatioMap, mustJSON(normalized))
 }
 
+func mustJSON(value map[string]float64) string {
+	bytes, err := common.Marshal(value)
+	if err != nil {
+		return "{}"
+	}
+	return string(bytes)
+}
+
+// GetGroupRatio returns the billing multiplier of a group. Group ratios are
+// no longer configurable: every request is billed with a ratio of 1.
 func GetGroupRatio(name string) float64 {
-	ratio, ok := groupRatioMap.Get(name)
-	if !ok {
-		common.SysLog(common.LogText("group ratio not found: %s", name))
-		return 1
-	}
-	return ratio
+	return 1
 }
 
+// GetGroupGroupRatio returns a per-user-group override. Overrides are disabled
+// together with the group ratio system.
 func GetGroupGroupRatio(userGroup, usingGroup string) (float64, bool) {
-	gp, ok := groupGroupRatioMap.Get(userGroup)
-	if !ok {
-		return -1, false
-	}
-	ratio, ok := gp[usingGroup]
-	if !ok {
-		return -1, false
-	}
-	return ratio, true
+	return -1, false
 }
 
 func GroupGroupRatio2JSONString() string {
 	return groupGroupRatioMap.MarshalJSONString()
 }
 
-func UpdateGroupGroupRatioByJSONString(jsonStr string) error {
-	return types.LoadFromJsonString(groupGroupRatioMap, jsonStr)
+func UpdateGroupGroupRatioByJSONString(_ string) error {
+	// Per-group overrides are disabled together with the group ratio system.
+	return types.LoadFromJsonString(groupGroupRatioMap, "{}")
 }
 
 func CheckGroupRatio(jsonStr string) error {

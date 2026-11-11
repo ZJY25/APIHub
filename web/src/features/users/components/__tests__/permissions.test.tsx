@@ -29,7 +29,7 @@ import { UsersMutateDrawer } from '../users-mutate-drawer'
 import { UsersProvider } from '../users-provider'
 
 const target: User = {
-  id: 2,
+  id: '2',
   username: 'managed-admin',
   display_name: 'Managed admin',
   role: 10,
@@ -46,7 +46,7 @@ const description =
 function renderPermissions(viewerRole: number, allowed?: boolean) {
   useAuthStore
     .getState()
-    .auth.setUser({ id: 1, username: 'operator', role: viewerRole })
+    .auth.setUser({ id: '1', username: 'operator', role: viewerRole })
   const get = vi.spyOn(api, 'get').mockImplementation(async (url) => {
     if (url === '/api/authz/catalog') {
       return {
@@ -158,7 +158,7 @@ it.each([undefined, true])(
       expect(put).toHaveBeenCalledWith(
         '/api/user/',
         expect.objectContaining({
-          id: 2,
+          id: '2',
           admin_permissions: { audit: { read: !allowed } },
         }),
         expect.objectContaining({
@@ -182,7 +182,7 @@ it('root saving an administrator without changing permissions or password does n
   await waitFor(() =>
     expect(put).toHaveBeenCalledWith(
       '/api/user/',
-      expect.objectContaining({ id: 2, display_name: 'Renamed admin' }),
+      expect.objectContaining({ id: '2', display_name: 'Renamed admin' }),
       {}
     )
   )
@@ -194,4 +194,12 @@ it('admin cannot edit the audit permission even when the catalog is available', 
   renderPermissions(10)
   await screen.findByDisplayValue('Managed admin')
   expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument()
+})
+
+it('does not request the admin permission catalog for a non-root viewer', async () => {
+  const get = renderPermissions(10)
+  await screen.findByDisplayValue('Managed admin')
+  expect(
+    get.mock.calls.some(([url]) => url === '/api/authz/catalog')
+  ).toBe(false)
 })

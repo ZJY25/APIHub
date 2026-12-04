@@ -80,7 +80,7 @@ func TestFixedPriceBillingDatabaseMatrix(t *testing.T) {
 			model.DB, model.LOG_DB = db, logDB
 			common.SetDatabaseTypes(dialect.name, dialect.name)
 			t.Cleanup(func() { model.DB, model.LOG_DB = oldDB, oldLogDB; common.SetDatabaseTypes(oldMainType, oldLogType) })
-			require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.Channel{}))
+			require.NoError(t, db.AutoMigrate(&model.User{}, &model.Token{}, &model.Channel{}, &model.ChannelDepartment{}))
 			require.NoError(t, logDB.AutoMigrate(&model.Log{}))
 			versionQuery := "select version()"
 			if dialect.name == common.DatabaseTypeSQLite {
@@ -111,7 +111,6 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 		audio, stream, refund, insufficient, tool bool
 		realtime, reserveInsufficient             bool
 		wallet, outboundImages, retryReservation  int
-		groupRatio                                float64
 		want                                      int
 		unit                                      billingexpr.BillingUnit
 		requestedImages, actualImages             int
@@ -126,7 +125,7 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 		{name: "missing usage uses estimated token fallback", expression: mixed, estimate: 50000, want: 50000, unit: billingexpr.BillingUnitToken},
 		{name: "evaluation error retains fixed reservation metadata", expression: `p == 50 ? tier("error", param("missing") * p + img_cr * 2) : tier("request", fixed(0.01))`, estimate: 100, usage: &dto.Usage{PromptTokens: 50, TotalTokens: 50}, want: 5000, unit: billingexpr.BillingUnitRequest},
 		{name: "explicit zero remains free", expression: `tier("free", fixed(0))`, usage: &dto.Usage{PromptTokens: 100, TotalTokens: 100}, unit: billingexpr.BillingUnitRequest},
-		{name: "multipliers and separate tool surcharge", expression: flat + ` * (param("fast") == true ? 2 : 1)`, groupRatio: 1.5, tool: true, want: 18000, unit: billingexpr.BillingUnitRequest},
+		{name: "multipliers and separate tool surcharge", expression: flat + ` * (param("fast") == true ? 2 : 1)`, tool: true, want: 12000, unit: billingexpr.BillingUnitRequest},
 		{name: "failed request refunds exactly once", expression: flat, refund: true},
 		{name: "insufficient wallet never reserves tokens", expression: flat, insufficient: true},
 		{name: "image cache stream settles usage and refunds unused reservation", expression: imageExpression, estimate: 10000, usage: imageUsage, stream: true, want: 4113, unit: billingexpr.BillingUnitToken},
@@ -163,21 +162,17 @@ func runFixedPriceAccountingCases(t *testing.T, db, logDB *gorm.DB) {
 				require.NoError(t, db.Unscoped().Delete(&user).Error)
 				require.NoError(t, db.Unscoped().Delete(&channel).Error)
 			})
-			group := tc.groupRatio
-			if group == 0 {
-				group = 1
-			}
 			request := &billingexpr.RequestInput{Body: []byte(`{"fast":true}`)}
 			if tc.requestedImages > 0 {
 				request.ImageCount = &tc.requestedImages
 			}
 			cost, trace, err := billingexpr.RunExprWithRequest(tc.expression, billingexpr.TokenParams{P: float64(tc.estimate), Len: float64(tc.estimate)}, *request)
 			require.NoError(t, err)
-			reservation, err := billingexpr.QuotaRoundStrict(cost / 1_000_000 * common.QuotaPerUnit * group)
+			reservation, err := billingexpr.QuotaRoundStrict(cost / 1_000_000 * common.QuotaPerUnit)
 			require.NoError(t, err)
-			snapshot := &billingexpr.BillingSnapshot{BillingMode: "tiered_expr", ExprString: tc.expression, ExprHash: billingexpr.ExprHashString(tc.expression), QuotaPerUnit: common.QuotaPerUnit, GroupRatio: group, EstimatedTier: trace.MatchedTier, EstimatedBillingUnit: trace.BillingUnit, EstimatedFixedPrice: trace.FixedPrice, EstimatedQuotaAfterGroup: reservation}
+			snapshot := &billingexpr.BillingSnapshot{BillingMode: "tiered_expr", ExprString: tc.expression, ExprHash: billingexpr.ExprHashString(tc.expression), QuotaPerUnit: common.QuotaPerUnit, EstimatedTier: trace.MatchedTier, EstimatedBillingUnit: trace.BillingUnit, EstimatedFixedPrice: trace.FixedPrice, EstimatedQuotaAfterGroup: reservation}
 			snapshot.EstimatedImageCount = trace.ImageCount
-			info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channel.Id}, OriginModelName: "fixed-test", UsingGroup: "default", UserGroup: "default", UserSetting: dto.UserSetting{BillingPreference: "wallet_only"}, ForcePreConsume: true, StartTime: time.Now(), IsStream: tc.stream, RelayFormat: types.RelayFormatOpenAI, PriceData: hosttypes.PriceData{GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: group}}, TieredBillingSnapshot: snapshot, BillingRequestInput: request}
+			info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, ChannelMeta: &relaycommon.ChannelMeta{ChannelId: channel.Id}, OriginModelName: "fixed-test", UserSetting: dto.UserSetting{BillingPreference: "wallet_only"}, ForcePreConsume: true, StartTime: time.Now(), IsStream: tc.stream, RelayFormat: types.RelayFormatOpenAI, TieredBillingSnapshot: snapshot, BillingRequestInput: request}
 			info.SetEstimatePromptTokens(tc.estimate)
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
@@ -333,9 +328,6 @@ func TestCalculateTextQuotaSummaryUnifiedForClaudeSemantic(t *testing.T) {
 		CacheCreationRatio:   1.25,
 		CacheCreation5mRatio: 1.25,
 		CacheCreation1hRatio: 2,
-		GroupRatioInfo: hosttypes.GroupRatioInfo{
-			GroupRatio: 1,
-		},
 	}
 
 	chatRelayInfo := &relaycommon.RelayInfo{
@@ -363,6 +355,35 @@ func TestCalculateTextQuotaSummaryUnifiedForClaudeSemantic(t *testing.T) {
 	require.Equal(t, 1488, chatSummary.Quota)
 }
 
+func TestUpstreamPassthroughSummarySkipsToolSurcharge(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	operation_setting.SetToolPriceForTest("fixed_billing_tool", 4)
+	t.Cleanup(func() { operation_setting.DeleteToolPriceForTest("fixed_billing_tool") })
+
+	newInfo := func(passthrough bool) *relaycommon.RelayInfo {
+		return &relaycommon.RelayInfo{
+			OriginModelName:     "passthrough-tools",
+			UpstreamPassthrough: passthrough,
+			ResponsesUsageInfo: &relaycommon.ResponsesUsageInfo{
+				BuiltInTools: map[string]*relaycommon.BuildInToolInfo{
+					"fixed_billing_tool": {CallCount: 1},
+				},
+			},
+		}
+	}
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+	usage := &dto.Usage{PromptTokens: 100, CompletionTokens: 10, TotalTokens: 110}
+
+	passthroughSummary := calculateTextQuotaSummary(ctx, newInfo(true), usage)
+	require.True(t, passthroughSummary.ToolCallSurchargeQuota.IsZero())
+	require.Empty(t, passthroughSummary.ToolSurchargeItems)
+
+	localSummary := calculateTextQuotaSummary(ctx, newInfo(false), usage)
+	require.False(t, localSummary.ToolCallSurchargeQuota.IsZero())
+	require.NotEmpty(t, localSummary.ToolSurchargeItems)
+}
+
 func TestCalculateTextQuotaSummaryUsesSplitClaudeCacheCreationRatios(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
@@ -379,9 +400,6 @@ func TestCalculateTextQuotaSummaryUsesSplitClaudeCacheCreationRatios(t *testing.
 			CacheCreationRatio:   1,
 			CacheCreation5mRatio: 2,
 			CacheCreation1hRatio: 3,
-			GroupRatioInfo: hosttypes.GroupRatioInfo{
-				GroupRatio: 1,
-			},
 		},
 		StartTime: time.Now(),
 	}
@@ -417,9 +435,6 @@ func TestCalculateTextQuotaSummaryUsesAnthropicUsageSemanticFromUpstreamUsage(t 
 			CacheCreationRatio:   1.25,
 			CacheCreation5mRatio: 1.25,
 			CacheCreation1hRatio: 2,
-			GroupRatioInfo: hosttypes.GroupRatioInfo{
-				GroupRatio: 1,
-			},
 		},
 		StartTime: time.Now(),
 	}
@@ -458,7 +473,6 @@ func TestCalculateTextQuotaSummaryUsesClaudeBillingUsageBeforeTopLevelUsage(t *t
 			CacheCreationRatio:   1.25,
 			CacheCreation5mRatio: 1.25,
 			CacheCreation1hRatio: 2,
-			GroupRatioInfo:       hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -504,7 +518,6 @@ func TestCalculateTextQuotaSummaryUsesGeminiBillingUsageBeforeTopLevelUsage(t *t
 			ModelRatio:      1,
 			CompletionRatio: 2,
 			CacheRatio:      0.1,
-			GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -545,7 +558,6 @@ func TestCalculateTextQuotaSummaryUsesOpenAIBillingUsageBeforeTopLevelUsage(t *t
 		PriceData: hosttypes.PriceData{
 			ModelRatio:      1,
 			CompletionRatio: 2,
-			GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -581,7 +593,6 @@ func TestCalculateTextQuotaSummaryUsesOpenAIResponsesInputTokenDetails(t *testin
 			ModelRatio:      1,
 			CompletionRatio: 2,
 			CacheRatio:      0.25,
-			GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -670,7 +681,6 @@ func TestCalculateTextQuotaSummaryNormalizesOpenAIResponsesBillingUsageDetails(t
 			CompletionRatio:    2,
 			CacheRatio:         0.5,
 			CacheCreationRatio: 2,
-			GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -788,7 +798,6 @@ func TestCalculateTextQuotaSummaryHandlesLegacyClaudeDerivedOpenAIUsage(t *testi
 			CacheCreationRatio:   1.25,
 			CacheCreation5mRatio: 1.25,
 			CacheCreation1hRatio: 2,
-			GroupRatioInfo:       hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -821,7 +830,6 @@ func TestCalculateTextQuotaSummaryBillsOpenAICacheWriteTokens(t *testing.T) {
 			CompletionRatio:    2,
 			CacheRatio:         0.1,
 			CacheCreationRatio: 1.25,
-			GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -877,7 +885,6 @@ func TestCalculateTextQuotaSummaryBillsCacheCreationInputTokens(t *testing.T) {
 			CompletionRatio:    1,
 			CacheRatio:         0.1,
 			CacheCreationRatio: 1.25,
-			GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -944,18 +951,16 @@ func TestPostTextConsumeQuotaBillsOpenAI12hCacheWrites(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest("POST", "/v1/responses", nil)
-			tc.price.GroupRatioInfo = hosttypes.GroupRatioInfo{GroupRatio: 1}
 			info := &relaycommon.RelayInfo{
 				UserId:          userID,
 				OriginModelName: "gpt-6-astra",
-				UsingGroup:      "default",
 				StartTime:       time.Now(),
 				RelayFormat:     types.RelayFormatOpenAIResponses,
 				ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: channelID},
 				PriceData:       tc.price,
 			}
 			if tc.expr != "" {
-				info.TieredBillingSnapshot = makeSnapshot(tc.expr, 1, 0, 0)
+				info.TieredBillingSnapshot = makeSnapshot(tc.expr, 0, 0)
 			}
 
 			PostTextConsumeQuota(ctx, info, usage, nil)
@@ -989,7 +994,6 @@ func TestCalculateTextQuotaSummarySeparatesOpenRouterCacheReadFromPromptBilling(
 			CompletionRatio:    1,
 			CacheRatio:         0.1,
 			CacheCreationRatio: 1.25,
-			GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -1025,7 +1029,6 @@ func TestCalculateTextQuotaSummarySeparatesOpenRouterCacheCreationFromPromptBill
 			ModelRatio:         1,
 			CompletionRatio:    1,
 			CacheCreationRatio: 1.25,
-			GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -1062,7 +1065,6 @@ func TestCalculateTextQuotaSummaryKeepsPrePRClaudeOpenRouterBilling(t *testing.T
 			CompletionRatio:    1,
 			CacheRatio:         0.1,
 			CacheCreationRatio: 1.25,
-			GroupRatioInfo:     hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		StartTime: time.Now(),
 	}
@@ -1101,7 +1103,6 @@ func TestComposeTieredTextQuotaKeepsToolCallSurcharges(t *testing.T) {
 		PriceData: hosttypes.PriceData{
 			ModelRatio:      1,
 			CompletionRatio: 1,
-			GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		ResponsesUsageInfo: &relaycommon.ResponsesUsageInfo{
 			BuiltInTools: map[string]*relaycommon.BuildInToolInfo{
@@ -1118,7 +1119,6 @@ func TestComposeTieredTextQuotaKeepsToolCallSurcharges(t *testing.T) {
 		},
 		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
 			BillingMode:               "tiered_expr",
-			GroupRatio:                1,
 			EstimatedQuotaBeforeGroup: 1000,
 		},
 		StartTime: time.Now(),
@@ -1150,7 +1150,6 @@ func TestComposeTieredTextQuotaFallbackKeepsToolCallSurcharges(t *testing.T) {
 		PriceData: hosttypes.PriceData{
 			ModelRatio:      1,
 			CompletionRatio: 1,
-			GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1.25},
 		},
 		ResponsesUsageInfo: &relaycommon.ResponsesUsageInfo{
 			BuiltInTools: map[string]*relaycommon.BuildInToolInfo{
@@ -1159,7 +1158,6 @@ func TestComposeTieredTextQuotaFallbackKeepsToolCallSurcharges(t *testing.T) {
 		},
 		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
 			BillingMode:               "tiered_expr",
-			GroupRatio:                1.25,
 			EstimatedQuotaBeforeGroup: 1000,
 		},
 		StartTime: time.Now(),
@@ -1174,8 +1172,8 @@ func TestComposeTieredTextQuotaFallbackKeepsToolCallSurcharges(t *testing.T) {
 	summary := calculateTextQuotaSummary(ctx, relayInfo, usage)
 	quota := composeTieredTextQuota(relayInfo, summary, 1250, nil)
 
-	require.Equal(t, int64(12500), summary.ToolCallSurchargeQuota.Round(0).IntPart())
-	require.Equal(t, 13750, quota)
+	require.Equal(t, int64(10000), summary.ToolCallSurchargeQuota.Round(0).IntPart())
+	require.Equal(t, 11250, quota)
 }
 
 func TestComposeTieredTextQuotaErrorFallbackUsesPreConsumedQuota(t *testing.T) {
@@ -1188,7 +1186,6 @@ func TestComposeTieredTextQuotaErrorFallbackUsesPreConsumedQuota(t *testing.T) {
 		PriceData: hosttypes.PriceData{
 			ModelRatio:      1,
 			CompletionRatio: 1,
-			GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1.25},
 		},
 		ResponsesUsageInfo: &relaycommon.ResponsesUsageInfo{
 			BuiltInTools: map[string]*relaycommon.BuildInToolInfo{
@@ -1197,7 +1194,6 @@ func TestComposeTieredTextQuotaErrorFallbackUsesPreConsumedQuota(t *testing.T) {
 		},
 		TieredBillingSnapshot: &billingexpr.BillingSnapshot{
 			BillingMode:               "tiered_expr",
-			GroupRatio:                1.25,
 			EstimatedQuotaBeforeGroup: 1000,
 		},
 		StartTime: time.Now(),
@@ -1213,12 +1209,12 @@ func TestComposeTieredTextQuotaErrorFallbackUsesPreConsumedQuota(t *testing.T) {
 
 	// tieredResult=nil simulates a settlement error where TryTieredSettle
 	// falls back to FinalPreConsumedQuota (2000), which differs from
-	// EstimatedQuotaBeforeGroup * GroupRatio (1250).
+	// EstimatedQuotaAfterGroup (1250).
 	preConsumedFallback := 2000
 	quota := composeTieredTextQuota(relayInfo, summary, preConsumedFallback, nil)
 
-	require.Equal(t, int64(12500), summary.ToolCallSurchargeQuota.Round(0).IntPart())
-	require.Equal(t, 14500, quota)
+	require.Equal(t, int64(10000), summary.ToolCallSurchargeQuota.Round(0).IntPart())
+	require.Equal(t, 12000, quota)
 }
 
 // TestTryTieredSettleRecordsClampOnOverflow guards that an oversized tiered
@@ -1234,7 +1230,6 @@ func TestTryTieredSettleRecordsClampOnOverflow(t *testing.T) {
 			BillingMode:  "tiered_expr",
 			ExprString:   exprStr,
 			ExprHash:     billingexpr.ExprHashString(exprStr),
-			GroupRatio:   1,
 			QuotaPerUnit: 500_000,
 		},
 	}
@@ -1258,7 +1253,6 @@ func TestTryTieredSettleNoClampInRange(t *testing.T) {
 			BillingMode:  "tiered_expr",
 			ExprString:   exprStr,
 			ExprHash:     billingexpr.ExprHashString(exprStr),
-			GroupRatio:   1,
 			QuotaPerUnit: 500_000,
 		},
 	}
@@ -1276,9 +1270,6 @@ func TestCalculateTextQuotaSummaryFixedPriceAppliesImageCountOnceAndAllowsOverri
 	priceData := hosttypes.PriceData{
 		ModelPrice: 0.12,
 		UsePrice:   true,
-		GroupRatioInfo: hosttypes.GroupRatioInfo{
-			GroupRatio: 1,
-		},
 	}
 	priceData.AddOtherRatio("n", 3)
 	relayInfo := &relaycommon.RelayInfo{
@@ -1318,8 +1309,7 @@ func TestCalculateTextToolCallSurchargeGeneralizedBuiltInTools(t *testing.T) {
 		},
 	}
 	summary := &textQuotaSummary{
-		ModelName:  "o1",
-		GroupRatio: 1,
+		ModelName: "o1",
 	}
 
 	surcharge := calculateTextToolCallSurcharge(ctx, relayInfo, summary)
@@ -1353,8 +1343,7 @@ func TestCalculateTextToolCallSurchargeKeepsSearchPreviewFallbackWithCustomFunct
 		},
 	}
 	summary := &textQuotaSummary{
-		ModelName:  relayInfo.OriginModelName,
-		GroupRatio: 1,
+		ModelName: relayInfo.OriginModelName,
 	}
 
 	surcharge := calculateTextToolCallSurcharge(ctx, relayInfo, summary)
@@ -1378,8 +1367,7 @@ func TestCalculateTextToolCallSurchargeDoesNotInferSearchForResponses(t *testing
 		},
 	}
 	summary := &textQuotaSummary{
-		ModelName:  relayInfo.OriginModelName,
-		GroupRatio: 1,
+		ModelName: relayInfo.OriginModelName,
 	}
 
 	surcharge := calculateTextToolCallSurcharge(ctx, relayInfo, summary)
@@ -1404,7 +1392,7 @@ func TestCalculateTextToolCallSurchargeClampsCallCount(t *testing.T) {
 				},
 			},
 		}
-		summary := &textQuotaSummary{ModelName: relayInfo.OriginModelName, GroupRatio: 1}
+		summary := &textQuotaSummary{ModelName: relayInfo.OriginModelName}
 
 		surcharge := calculateTextToolCallSurcharge(ctx, relayInfo, summary)
 
@@ -1441,7 +1429,6 @@ func TestCalculateTextQuotaSummaryZeroTokensStillBillsToolSurcharge(t *testing.T
 			},
 		},
 	}
-	relayInfo.PriceData.GroupRatioInfo.GroupRatio = 1
 
 	usage := &dto.Usage{} // zero tokens, mirrors alpha search
 	summary := calculateTextQuotaSummary(ctx, relayInfo, usage)
@@ -1473,7 +1460,6 @@ func TestClaudeCacheOnlyUsageRemainsBillable(t *testing.T) {
 				PriceData: hosttypes.PriceData{
 					ModelRatio: 2.5, CompletionRatio: 5, CacheRatio: 0.1,
 					CacheCreationRatio: 1.25, CacheCreation5mRatio: 1.25, CacheCreation1hRatio: 2,
-					GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1},
 				},
 			}
 			usage := &dto.Usage{UsageSemantic: dto.BillingUsageSemanticAnthropic, BillingUsage: dto.NewClaudeMessagesBillingUsage(&tc.usage)}
@@ -1496,7 +1482,6 @@ func TestCalculateTextQuotaSummaryDoesNotApplyRequestMultipliersToToolSurcharge(
 		PriceData: hosttypes.PriceData{
 			ModelRatio:      1,
 			CompletionRatio: 1,
-			GroupRatioInfo:  hosttypes.GroupRatioInfo{GroupRatio: 1},
 		},
 		ResponsesUsageInfo: &relaycommon.ResponsesUsageInfo{
 			BuiltInTools: map[string]*relaycommon.BuildInToolInfo{
@@ -1525,7 +1510,7 @@ func TestCalculateTextToolCallSurchargeGeminiGoogleSearch(t *testing.T) {
 			},
 		},
 	}
-	summary := &textQuotaSummary{ModelName: "gemini-3.7-flash", GroupRatio: 1}
+	summary := &textQuotaSummary{ModelName: "gemini-3.7-flash"}
 
 	surcharge := calculateTextToolCallSurcharge(ctx, relayInfo, summary)
 	expected := decimal.NewFromFloat(14.0 / 1000).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
@@ -1553,7 +1538,7 @@ func TestCalculateTextToolCallSurchargeGeminiFunctionCall(t *testing.T) {
 			},
 		},
 	}
-	summary := &textQuotaSummary{ModelName: "gemini-2.5-flash", GroupRatio: 1}
+	summary := &textQuotaSummary{ModelName: "gemini-2.5-flash"}
 
 	surcharge := calculateTextToolCallSurcharge(ctx, relayInfo, summary)
 	expected := decimal.NewFromFloat(5.0 * 2 / 1000).Mul(decimal.NewFromFloat(common.QuotaPerUnit))
@@ -1583,13 +1568,12 @@ func TestCalculateTextToolCallSurchargeImageGenerationDefaultPrice(t *testing.T)
 			},
 		},
 	}
-	summary := &textQuotaSummary{ModelName: "gpt-5.1", GroupRatio: 1.5}
+	summary := &textQuotaSummary{ModelName: "gpt-5.1"}
 
 	surcharge := calculateTextToolCallSurcharge(ctx, relayInfo, summary)
 	expected := decimal.NewFromFloat(150.0).
 		Mul(decimal.NewFromInt(2)).
 		Div(decimal.NewFromInt(1000)).
-		Mul(decimal.NewFromFloat(1.5)).
 		Mul(decimal.NewFromFloat(common.QuotaPerUnit))
 	assert.True(t, expected.Equal(surcharge), "got %s want %s", surcharge, expected)
 	require.Len(t, summary.ToolSurchargeItems, 1)
@@ -1614,7 +1598,7 @@ func TestCalculateTextToolCallSurchargeImageGenerationExplicitZeroDisables(t *te
 			},
 		},
 	}
-	summary := &textQuotaSummary{ModelName: "gpt-5.1", GroupRatio: 1}
+	summary := &textQuotaSummary{ModelName: "gpt-5.1"}
 
 	surcharge := calculateTextToolCallSurcharge(ctx, relayInfo, summary)
 	assert.True(t, surcharge.IsZero())
@@ -1636,7 +1620,6 @@ func TestCalculateTextQuotaSummaryImageGenerationUsesStructuredSurcharge(t *test
 			},
 		},
 	}
-	relayInfo.PriceData.GroupRatioInfo.GroupRatio = 1
 	relayInfo.PriceData.ModelRatio = 1
 	relayInfo.PriceData.CompletionRatio = 1
 
@@ -1687,10 +1670,9 @@ func TestPostTextConsumeQuotaLogsMissingUsageAsStructuredContent(t *testing.T) {
 	info := &relaycommon.RelayInfo{
 		UserId:          userID,
 		OriginModelName: "missing-usage-model",
-		UsingGroup:      "default",
 		StartTime:       time.Now(),
 		ChannelMeta:     &relaycommon.ChannelMeta{ChannelId: channelID},
-		PriceData:       hosttypes.PriceData{ModelRatio: 1, CompletionRatio: 1, GroupRatioInfo: hosttypes.GroupRatioInfo{GroupRatio: 1}},
+		PriceData:       hosttypes.PriceData{ModelRatio: 1, CompletionRatio: 1},
 	}
 
 	PostTextConsumeQuota(ctx, info, &dto.Usage{}, nil)
@@ -1704,4 +1686,58 @@ func TestPostTextConsumeQuotaLogsMissingUsageAsStructuredContent(t *testing.T) {
 	assert.Equal(t, []any{
 		map[string]any{"key": "Upstream returned no usage, so nothing was charged (possibly an upstream timeout)"},
 	}, other["content_parts"])
+}
+
+// This deployment bills strictly by the upstream-reported USD cost: usage.cost
+// wins over local ratios and tiered expressions, while a missing or invalid
+// cost keeps the local price-table calculation.
+func TestPostTextConsumeQuotaBillsUpstreamReportedCost(t *testing.T) {
+	const userID, channelID = 64, 64
+	const expr = `tier("standard", p * 1000 + c * 1000)`
+	costQuota := common.QuotaFromDecimal(decimal.NewFromFloat(0.002).Mul(decimal.NewFromFloat(common.QuotaPerUnit)))
+
+	for _, tc := range []struct {
+		name         string
+		cost         any
+		expectedCost bool
+	}{
+		{name: "cost beats tiered expression", cost: 0.002, expectedCost: true},
+		{name: "missing cost falls back to expression", cost: nil},
+		{name: "zero cost falls back to expression", cost: 0.0},
+		{name: "negative cost falls back to expression", cost: -0.5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			truncate(t)
+			seedUser(t, userID, 1_000_000)
+			seedChannel(t, channelID)
+			gin.SetMode(gin.TestMode)
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
+			info := &relaycommon.RelayInfo{
+				UserId:                userID,
+				OriginModelName:       "upstream-cost-model",
+				StartTime:             time.Now(),
+				RelayFormat:           types.RelayFormatOpenAI,
+				ChannelMeta:           &relaycommon.ChannelMeta{ChannelId: channelID},
+				PriceData:             hosttypes.PriceData{ModelRatio: 1, CompletionRatio: 1},
+				TieredBillingSnapshot: makeSnapshot(expr, 0, 0),
+			}
+			usage := &dto.Usage{PromptTokens: 100, CompletionTokens: 10, TotalTokens: 110, Cost: tc.cost}
+
+			PostTextConsumeQuota(ctx, info, usage, nil)
+
+			log := getLastLog(t)
+			require.NotNil(t, log)
+			var other map[string]any
+			require.NoError(t, common.UnmarshalJsonStr(log.Other, &other))
+			if tc.expectedCost {
+				assert.Equal(t, costQuota, log.Quota)
+				assert.Equal(t, "upstream_cost", other["billing_source"])
+				assert.Equal(t, 0.002, other["upstream_cost"])
+				return
+			}
+			assert.NotEqual(t, costQuota, log.Quota)
+			assert.NotContains(t, other, "billing_source")
+		})
+	}
 }

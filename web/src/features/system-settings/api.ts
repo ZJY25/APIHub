@@ -22,6 +22,7 @@ import type {
   ConfirmPaymentComplianceResponse,
   FetchUpstreamRatiosRequest,
   LogCleanupTask,
+  SyncExchangeRateResponse,
   SystemOptionsResponse,
   SystemTaskListResponse,
   SystemTaskFilters,
@@ -41,6 +42,13 @@ export async function getSystemOptions() {
 
 export async function updateSystemOption(request: UpdateOptionRequest) {
   const res = await api.put<UpdateOptionResponse>('/api/option/', request)
+  return res.data
+}
+
+export async function syncExchangeRate() {
+  const res = await api.post<SyncExchangeRateResponse>(
+    '/api/option/exchange_rate/sync'
+  )
   return res.data
 }
 
@@ -122,6 +130,14 @@ export async function fetchUpstreamRatios(request: FetchUpstreamRatiosRequest) {
   const res = await api.post<UpstreamRatiosResponse>(
     '/api/ratio_sync/fetch',
     request
+  )
+  return res.data
+}
+
+export async function sendTestEmail(email: string, type?: string) {
+  const res = await api.post<{ success: boolean; message?: string }>(
+    '/api/option/email/test',
+    { email, type }
   )
   return res.data
 }

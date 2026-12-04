@@ -76,10 +76,10 @@ async function renderMobileFilter() {
     ...original(query),
     matches: query === '(max-width: 640px)',
   }))
-  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+  vi.spyOn(api, 'get').mockImplementation(async () => ({
     data: {
       success: true,
-      data: url === '/api/user/self/groups' ? {} : { quota: 0, rpm: 0, tpm: 0 },
+      data: { quota: 0, rpm: 0, tpm: 0 },
     },
   }))
   const root = createRootRoute()
@@ -94,7 +94,7 @@ async function renderMobileFilter() {
     routeTree: root.addChildren([auth.addChildren([logs])]),
     history: createMemoryHistory({
       initialEntries: [
-        '/usage-logs/common?page=3&type=%5B%222%22%5D&group=default',
+        '/usage-logs/common?page=3&type=%5B%222%22%5D',
       ],
     }),
   })
@@ -138,7 +138,6 @@ it('applies the selected mobile date range directly and resets pagination while 
   await waitFor(() =>
     expect(router.state.location.search).toMatchObject({
       page: 1,
-      group: 'default',
       type: ['2'],
       startTime: new Date('2026-09-07T09:30').getTime(),
       endTime: new Date('2026-09-08T17:45').getTime(),

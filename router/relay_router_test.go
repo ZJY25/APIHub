@@ -24,7 +24,6 @@ func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
 	user := model.User{
 		Username: "models-user",
 		Status:   common.UserStatusEnabled,
-		Group:    "default",
 		Quota:    100,
 	}
 	require.NoError(t, model.DB.Create(&user).Error)
@@ -95,7 +94,7 @@ func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
 func TestGeminiRelayHandsLongRunningPredictionToPluginRoute(t *testing.T) {
 	setupRelayRouterTestDB(t)
 	require.NoError(t, i18n.Init())
-	user := model.User{Username: "veo-user", Status: common.UserStatusEnabled, Group: "default", Quota: 100}
+	user := model.User{Username: "veo-user", Status: common.UserStatusEnabled, Quota: 100}
 	require.NoError(t, model.DB.Create(&user).Error)
 	require.NoError(t, model.DB.Create(&model.Token{UserId: user.Id, Key: "veotestkey", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}).Error)
 

@@ -19,13 +19,11 @@ import (
 	"gorm.io/gorm"
 )
 
-var commonGroupCol string
 var commonKeyCol string
 var commonTrueVal string
 var commonFalseVal string
 
 var logKeyCol string
-var logGroupCol string
 
 // jsonScanBytes 归一化 json 列的驱动返回值:不同驱动/协议模式下同一列可能
 // 以 []byte 或 string 返回,静默丢弃 string 会导致字段被清零而不报错。
@@ -43,22 +41,18 @@ func jsonScanBytes(value any) []byte {
 func initCol() {
 	// init common column names
 	if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
-		commonGroupCol = `"group"`
 		commonKeyCol = `"key"`
 		commonTrueVal = "true"
 		commonFalseVal = "false"
 	} else {
-		commonGroupCol = "`group`"
 		commonKeyCol = "`key`"
 		commonTrueVal = "1"
 		commonFalseVal = "0"
 	}
 	switch common.LogDatabaseType() {
 	case common.DatabaseTypePostgreSQL:
-		logGroupCol = `"group"`
 		logKeyCol = `"key"`
 	default:
-		logGroupCol = "`group`"
 		logKeyCol = "`key`"
 	}
 }
@@ -322,15 +316,133 @@ func is64BitIntegerType(dbType common.DatabaseType, dataType string) bool {
 	}
 }
 
+// migrateLegacyGroupScopedTables removes the deleted "group" dimension from
+// tables whose legacy schema can no longer accept current inserts. The
+// abilities primary key used to include "group"; on PostgreSQL and MySQL a
+// database created before the removal rejects inserts that omit it. Abilities
+// are derived from channels, so recreating the table is safe and idempotent.
+func migrateLegacyGroupScopedTables() (bool, error) {
+	rebuildAbilities := false
+	if DB.Migrator().HasTable("abilities") && DB.Migrator().HasColumn(&Ability{}, "group") {
+		if err := DB.Migrator().DropTable(&Ability{}); err != nil {
+			return false, fmt.Errorf("drop legacy abilities table: %w", err)
+		}
+		rebuildAbilities = true
+	}
+	if err := migrateLegacyPerfMetricGroup(); err != nil {
+		return rebuildAbilities, err
+	}
+	return rebuildAbilities, nil
+}
+
+// abilitiesNeedRebuild recovers an abilities table left empty by an
+// interrupted legacy migration.
+func abilitiesNeedRebuild() bool {
+	if !DB.Migrator().HasTable(&Ability{}) || !DB.Migrator().HasTable(&Channel{}) {
+		return false
+	}
+	var abilities, channels int64
+	if err := DB.Model(&Ability{}).Count(&abilities).Error; err != nil || abilities > 0 {
+		return false
+	}
+	if err := DB.Model(&Channel{}).Count(&channels).Error; err != nil {
+		return false
+	}
+	return channels > 0
+}
+
+func rebuildAbilitiesFromChannels() error {
+	var channels []Channel
+	if err := DB.Find(&channels).Error; err != nil {
+		return err
+	}
+	if err := DB.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Ability{}).Error; err != nil {
+		return err
+	}
+	for i := range channels {
+		if err := channels[i].UpdateAbilities(DB); err != nil {
+			return err
+		}
+	}
+	common.SysLog(common.LogText("rebuilt abilities from channels after removing the legacy group dimension"))
+	return nil
+}
+
+// migrateLegacyPerfMetricGroup folds per-group rows into the current
+// (model_name, bucket_ts) unique key before AutoMigrate creates the new index.
+func migrateLegacyPerfMetricGroup() error {
+	if !DB.Migrator().HasTable("perf_metrics") || !DB.Migrator().HasColumn(&PerfMetric{}, "group") {
+		return nil
+	}
+	var rows []PerfMetric
+	if err := DB.Select(
+		"model_name, bucket_ts, request_count, success_count, total_latency_ms, ttft_sum_ms, ttft_count, output_tokens, generation_ms",
+	).Find(&rows).Error; err != nil {
+		return fmt.Errorf("read legacy perf metrics: %w", err)
+	}
+	type perfMetricKey struct {
+		ModelName string
+		BucketTs  int64
+	}
+	merged := make(map[perfMetricKey]*PerfMetric, len(rows))
+	order := make([]perfMetricKey, 0, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		key := perfMetricKey{ModelName: row.ModelName, BucketTs: row.BucketTs}
+		target, ok := merged[key]
+		if !ok {
+			target = &PerfMetric{ModelName: row.ModelName, BucketTs: row.BucketTs}
+			merged[key] = target
+			order = append(order, key)
+		}
+		target.RequestCount += row.RequestCount
+		target.SuccessCount += row.SuccessCount
+		target.TotalLatencyMs += row.TotalLatencyMs
+		target.TtftSumMs += row.TtftSumMs
+		target.TtftCount += row.TtftCount
+		target.OutputTokens += row.OutputTokens
+		target.GenerationMs += row.GenerationMs
+	}
+	aggregated := make([]PerfMetric, 0, len(order))
+	for _, key := range order {
+		aggregated = append(aggregated, *merged[key])
+	}
+	if err := DB.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&PerfMetric{}).Error; err != nil {
+		return fmt.Errorf("clear legacy perf metrics: %w", err)
+	}
+	if len(aggregated) > 0 {
+		if err := DB.CreateInBatches(aggregated, 200).Error; err != nil {
+			return fmt.Errorf("rewrite perf metrics without the group dimension: %w", err)
+		}
+	}
+	if DB.Migrator().HasIndex(&PerfMetric{}, "idx_perf_model_group_bucket") {
+		if err := DB.Migrator().DropIndex(&PerfMetric{}, "idx_perf_model_group_bucket"); err != nil {
+			return fmt.Errorf("drop legacy perf metric index: %w", err)
+		}
+	}
+	if DB.Migrator().HasColumn(&PerfMetric{}, "group") {
+		if err := DB.Migrator().DropColumn(&PerfMetric{}, "group"); err != nil {
+			return fmt.Errorf("drop legacy perf metric group column: %w", err)
+		}
+	}
+	common.SysLog(common.LogText("removed the legacy group dimension from perf_metrics"))
+	return nil
+}
+
 func migrateDB() error {
+	rebuildAbilities, err := migrateLegacyGroupScopedTables()
+	if err != nil {
+		return err
+	}
+	if err := dropLegacyProjectSchema(DB); err != nil {
+		return err
+	}
 	if err := migrateTokenKeyUniqueness(DB); err != nil {
 		return err
 	}
 	if err := migratePrefillGroupUniqueness(DB); err != nil {
 		return err
 	}
-	// Migrate price_amount column from float/double to decimal for existing tables
-	migrateSubscriptionPlanPriceAmount()
 	// Migrate model_limits column from varchar to text for existing tables
 	if err := migrateTokenModelLimitsToText(); err != nil {
 		return err
@@ -339,7 +451,7 @@ func migrateDB() error {
 		common.SysError(common.LogText("failed to migrate options primary key: %s", err.Error()))
 	}
 
-	err := DB.AutoMigrate(
+	err = DB.AutoMigrate(
 		&Channel{},
 		&Token{},
 		&User{},
@@ -351,6 +463,7 @@ func migrateDB() error {
 		&LoginEncryptionKey{},
 		&Redemption{},
 		&Ability{},
+		&ChannelDepartment{},
 		&Log{},
 		&Midjourney{},
 		&TopUp{},
@@ -364,9 +477,6 @@ func migrateDB() error {
 		&TwoFA{},
 		&TwoFABackupCode{},
 		&Checkin{},
-		&SubscriptionOrder{},
-		&UserSubscription{},
-		&SubscriptionPreConsumeRecord{},
 		&CustomOAuthProvider{},
 		&UserOAuthBinding{},
 		&PerfMetric{},
@@ -378,13 +488,16 @@ func migrateDB() error {
 		&UserRole{},
 		&Department{},
 		&Team{},
-		&Project{},
-		&ProjectMember{},
 		&QuotaAllocation{},
 		&UserAccessToken{},
 	)
 	if err != nil {
 		return err
+	}
+	if rebuildAbilities || abilitiesNeedRebuild() {
+		if err := rebuildAbilitiesFromChannels(); err != nil {
+			return fmt.Errorf("rebuild abilities after removing the legacy group dimension: %w", err)
+		}
 	}
 	if err := InitializeUserAuthVersions(); err != nil {
 		return err
@@ -394,15 +507,6 @@ func migrateDB() error {
 	}
 	if err := InitializeExternalIdentityClaims(); err != nil {
 		return err
-	}
-	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
-		if err := ensureSubscriptionPlanTableSQLite(); err != nil {
-			return err
-		}
-	} else {
-		if err := DB.AutoMigrate(&SubscriptionPlan{}); err != nil {
-			return err
-		}
 	}
 	return nil
 }
@@ -466,7 +570,6 @@ CREATE TABLE IF NOT EXISTS logs (
 	is_stream UInt8 DEFAULT 0,
 	channel_id Int32 DEFAULT 0,
 	token_id Int32 DEFAULT 0,
-	`+"`group`"+` String DEFAULT '',
 	ip String DEFAULT '',
 	request_id String DEFAULT '',
 	upstream_request_id String DEFAULT '',
@@ -504,90 +607,6 @@ func clickHouseLogTableHasTTL() (bool, error) {
 func clickHouseCreateTableHasTTL(createTableSQL string) bool {
 	upperSQL := strings.ToUpper(createTableSQL)
 	return strings.Contains(upperSQL, "\nTTL ") || strings.Contains(upperSQL, " TTL ")
-}
-
-type sqliteColumnDef struct {
-	Name string
-	DDL  string
-}
-
-func ensureSubscriptionPlanTableSQLite() error {
-	if !common.UsingMainDatabase(common.DatabaseTypeSQLite) {
-		return nil
-	}
-	tableName := "subscription_plans"
-	if !DB.Migrator().HasTable(tableName) {
-		createSQL := `CREATE TABLE ` + "`" + tableName + "`" + ` (
-` + "`id`" + ` integer,
-` + "`title`" + ` varchar(128) NOT NULL,
-` + "`subtitle`" + ` varchar(255) DEFAULT '',
-` + "`price_amount`" + ` decimal(10,6) NOT NULL,
-` + "`currency`" + ` varchar(8) NOT NULL DEFAULT 'USD',
-` + "`duration_unit`" + ` varchar(16) NOT NULL DEFAULT 'month',
-` + "`duration_value`" + ` integer NOT NULL DEFAULT 1,
-` + "`custom_seconds`" + ` bigint NOT NULL DEFAULT 0,
-` + "`enabled`" + ` numeric DEFAULT 1,
-` + "`sort_order`" + ` integer DEFAULT 0,
-` + "`allow_balance_pay`" + ` numeric DEFAULT 1,
-` + "`allow_wallet_overflow`" + ` numeric DEFAULT 1,
-` + "`stripe_price_id`" + ` varchar(128) DEFAULT '',
-` + "`creem_product_id`" + ` varchar(128) DEFAULT '',
-` + "`waffo_pancake_product_id`" + ` varchar(128) DEFAULT '',
-` + "`max_purchase_per_user`" + ` integer DEFAULT 0,
-` + "`upgrade_group`" + ` varchar(64) DEFAULT '',
-` + "`downgrade_group`" + ` varchar(64) DEFAULT '',
-` + "`total_amount`" + ` bigint NOT NULL DEFAULT 0,
-` + "`quota_reset_period`" + ` varchar(16) DEFAULT 'never',
-` + "`quota_reset_custom_seconds`" + ` bigint DEFAULT 0,
-` + "`created_at`" + ` bigint,
-` + "`updated_at`" + ` bigint,
-PRIMARY KEY (` + "`id`" + `)
-)`
-		return DB.Exec(createSQL).Error
-	}
-	var cols []struct {
-		Name string `gorm:"column:name"`
-	}
-	if err := DB.Raw("PRAGMA table_info(`" + tableName + "`)").Scan(&cols).Error; err != nil {
-		return err
-	}
-	existing := make(map[string]struct{}, len(cols))
-	for _, c := range cols {
-		existing[c.Name] = struct{}{}
-	}
-	required := []sqliteColumnDef{
-		{Name: "title", DDL: "`title` varchar(128) NOT NULL"},
-		{Name: "subtitle", DDL: "`subtitle` varchar(255) DEFAULT ''"},
-		{Name: "price_amount", DDL: "`price_amount` decimal(10,6) NOT NULL"},
-		{Name: "currency", DDL: "`currency` varchar(8) NOT NULL DEFAULT 'USD'"},
-		{Name: "duration_unit", DDL: "`duration_unit` varchar(16) NOT NULL DEFAULT 'month'"},
-		{Name: "duration_value", DDL: "`duration_value` integer NOT NULL DEFAULT 1"},
-		{Name: "custom_seconds", DDL: "`custom_seconds` bigint NOT NULL DEFAULT 0"},
-		{Name: "enabled", DDL: "`enabled` numeric DEFAULT 1"},
-		{Name: "sort_order", DDL: "`sort_order` integer DEFAULT 0"},
-		{Name: "allow_balance_pay", DDL: "`allow_balance_pay` numeric DEFAULT 1"},
-		{Name: "allow_wallet_overflow", DDL: "`allow_wallet_overflow` numeric DEFAULT 1"},
-		{Name: "stripe_price_id", DDL: "`stripe_price_id` varchar(128) DEFAULT ''"},
-		{Name: "creem_product_id", DDL: "`creem_product_id` varchar(128) DEFAULT ''"},
-		{Name: "waffo_pancake_product_id", DDL: "`waffo_pancake_product_id` varchar(128) DEFAULT ''"},
-		{Name: "max_purchase_per_user", DDL: "`max_purchase_per_user` integer DEFAULT 0"},
-		{Name: "upgrade_group", DDL: "`upgrade_group` varchar(64) DEFAULT ''"},
-		{Name: "downgrade_group", DDL: "`downgrade_group` varchar(64) DEFAULT ''"},
-		{Name: "total_amount", DDL: "`total_amount` bigint NOT NULL DEFAULT 0"},
-		{Name: "quota_reset_period", DDL: "`quota_reset_period` varchar(16) DEFAULT 'never'"},
-		{Name: "quota_reset_custom_seconds", DDL: "`quota_reset_custom_seconds` bigint DEFAULT 0"},
-		{Name: "created_at", DDL: "`created_at` bigint"},
-		{Name: "updated_at", DDL: "`updated_at` bigint"},
-	}
-	for _, col := range required {
-		if _, ok := existing[col.Name]; ok {
-			continue
-		}
-		if err := DB.Exec("ALTER TABLE `" + tableName + "` ADD COLUMN " + col.DDL).Error; err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // migrateTokenModelLimitsToText migrates model_limits column from varchar(1024) to text
@@ -641,66 +660,6 @@ func migrateTokenModelLimitsToText() error {
 		common.SysLog(common.LogText("Successfully migrated %s.%s to text", tableName, columnName))
 	}
 	return nil
-}
-
-// migrateSubscriptionPlanPriceAmount migrates price_amount column from float/double to decimal(10,6)
-// This is safe to run multiple times - it checks the column type first
-func migrateSubscriptionPlanPriceAmount() {
-	// SQLite doesn't support ALTER COLUMN, and its type affinity handles this automatically
-	// Skip early to avoid GORM parsing the existing table DDL which may cause issues
-	if common.UsingMainDatabase(common.DatabaseTypeSQLite) {
-		return
-	}
-
-	tableName := "subscription_plans"
-	columnName := "price_amount"
-
-	// Check if table exists first
-	if !DB.Migrator().HasTable(tableName) {
-		return
-	}
-
-	// Check if column exists
-	if !DB.Migrator().HasColumn(&SubscriptionPlan{}, columnName) {
-		return
-	}
-
-	var alterSQL string
-	if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
-		// PostgreSQL: Check if already decimal/numeric
-		var dataType string
-		if err := DB.Raw(`SELECT data_type FROM information_schema.columns
-			WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?`,
-			tableName, columnName).Scan(&dataType).Error; err != nil {
-			common.SysLog(common.LogText("Warning: failed to query metadata for %s.%s: %v", tableName, columnName, err))
-		} else if dataType == "numeric" {
-			return // Already decimal/numeric
-		}
-		alterSQL = fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s TYPE decimal(10,6) USING %s::decimal(10,6)`,
-			tableName, columnName, columnName)
-	} else if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
-		// MySQL: Check if already decimal
-		var columnType string
-		if err := DB.Raw(`SELECT COLUMN_TYPE FROM information_schema.columns
-				WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`,
-			tableName, columnName).Scan(&columnType).Error; err != nil {
-			common.SysLog(common.LogText("Warning: failed to query metadata for %s.%s: %v", tableName, columnName, err))
-		} else if strings.HasPrefix(strings.ToLower(columnType), "decimal") {
-			return // Already decimal
-		}
-		alterSQL = fmt.Sprintf("ALTER TABLE %s MODIFY COLUMN %s decimal(10,6) NOT NULL DEFAULT 0",
-			tableName, columnName)
-	} else {
-		return
-	}
-
-	if alterSQL != "" {
-		if err := DB.Exec(alterSQL).Error; err != nil {
-			common.SysLog(common.LogText("Warning: failed to migrate %s.%s to decimal: %v", tableName, columnName, err))
-		} else {
-			common.SysLog(common.LogText("Successfully migrated %s.%s to decimal(10,6)", tableName, columnName))
-		}
-	}
 }
 
 func closeDB(db *gorm.DB) error {

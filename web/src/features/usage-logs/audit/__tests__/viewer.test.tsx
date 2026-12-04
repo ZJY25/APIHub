@@ -40,6 +40,10 @@ import zhTW from '@/i18n/locales/zh-TW.json'
 import zh from '@/i18n/locales/zh.json'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { AuditLogs } from '..'
 import { AuditLogViewer } from '../components/audit-log-viewer'
@@ -399,6 +403,13 @@ beforeEach(() => {
     getItem: () => null,
     setItem: () => undefined,
     removeItem: () => undefined,
+  })
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
   })
 })
 afterEach(() => {

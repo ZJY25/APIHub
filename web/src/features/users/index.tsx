@@ -31,12 +31,15 @@ import { UsersTable } from './components/users-table'
 interface UsersContentProps {
   search: Record<string, unknown>
   navigate: NavigateFn
-  sidebar?: ReactNode
   title?: string
   /** Render the Role column from organizational placement instead of platform identity. */
   organizationIdentity?: boolean
   /** Hide the user id column, for example where snowflake ids are too wide. */
   hideUserId?: boolean
+  /** Replace the default user table workspace, for example with a tabbed layout. */
+  workspace?: ReactNode
+  /** Whether to render the primary actions in the page header. */
+  showPrimaryActions?: boolean
 }
 
 function UsersContent(props: UsersContentProps) {
@@ -49,25 +52,13 @@ function UsersContent(props: UsersContentProps) {
         <SectionPageLayout.Title>
           {props.title ?? t('Users')}
         </SectionPageLayout.Title>
-        <SectionPageLayout.Actions>
-          <UsersPrimaryButtons />
-        </SectionPageLayout.Actions>
+        {props.showPrimaryActions === false ? null : (
+          <SectionPageLayout.Actions>
+            <UsersPrimaryButtons />
+          </SectionPageLayout.Actions>
+        )}
         <SectionPageLayout.Content>
-          {props.sidebar ? (
-            <div className='flex h-full min-h-0 gap-3'>
-              <aside className='w-64 shrink-0 overflow-auto rounded-lg border p-2'>
-                {props.sidebar}
-              </aside>
-              <div className='min-w-0 flex-1'>
-                <UsersTable
-                  search={props.search}
-                  navigate={props.navigate}
-                  organizationIdentity={props.organizationIdentity}
-                  hideUserId={props.hideUserId}
-                />
-              </div>
-            </div>
-          ) : (
+          {props.workspace ?? (
             <UsersTable
               search={props.search}
               navigate={props.navigate}

@@ -19,11 +19,25 @@ For commercial licensing, please contact support@quantumnous.com
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import i18next from 'i18next'
-import { afterEach, beforeAll, describe, expect, test } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import type { UsageLog } from '../../data/schema'
 import type { LogOtherData } from '../../types'
 import { DetailsDialog } from '../dialogs/details-dialog'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
+
+beforeEach(() => {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
+  })
+})
 
 const i18nKeys = {
   'Log Details': 'Log Details',
@@ -33,7 +47,6 @@ const i18nKeys = {
   'Per-token': 'Per-token',
   'Dynamic Pricing': 'Dynamic Pricing',
   'Matched Tier': 'Matched Tier',
-  'Group Ratio': 'Group Ratio',
   'Total Cost': 'Total Cost',
   'Usage parameters': 'Usage parameters',
 }
@@ -56,7 +69,6 @@ function makeLog(other: LogOtherData): UsageLog {
     channel: 1,
     channel_name: '',
     token_id: 1,
-    group: 'default',
     ip: '',
     other: JSON.stringify(other),
     request_id: 'req-1',
@@ -114,7 +126,6 @@ test('splits OpenAI cache writes into 30-minute and 12-hour rows with their pric
     {
       model_ratio: 5,
       completion_ratio: 4,
-      group_ratio: 1,
       cache_tokens: 2000,
       cache_ratio: 0.1,
       cache_creation_tokens: 1500,
@@ -137,7 +148,6 @@ test('keeps one cache write row and no cache prices for OpenAI logs without 12-h
     {
       model_ratio: 5,
       completion_ratio: 4,
-      group_ratio: 1,
       cache_tokens: 2000,
       cache_ratio: 0.1,
       cache_creation_tokens: 1500,
@@ -223,7 +233,6 @@ describe('usage facts billing details', () => {
     const expression = 'tier("720P", u("seconds") * 5)'
     queryClients.push(
       renderDetails({
-        group_ratio: 1,
         billing_mode: 'tiered_expr',
         expr_b64: Buffer.from(expression, 'utf8').toString('base64'),
         matched_tier: '720P',
@@ -251,7 +260,6 @@ describe('usage facts billing details', () => {
   test('does not render usage parameter rows when usage_facts is absent', () => {
     queryClients.push(
       renderDetails({
-        group_ratio: 1,
       })
     )
 
@@ -264,7 +272,6 @@ describe('usage facts billing details', () => {
   test('does not render usage parameter rows when usage_facts is empty', () => {
     queryClients.push(
       renderDetails({
-        group_ratio: 1,
         usage_facts: {},
       })
     )

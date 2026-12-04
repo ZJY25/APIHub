@@ -20,9 +20,12 @@ import { IoNetDeploymentSettingsSection } from '../integrations/ionet-deployment
 import type { ModelSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
 import { ClaudeSettingsCard } from './claude-settings-card'
+import { ExchangeRateSection } from './exchange-rate-section'
 import { GeminiSettingsCard } from './gemini-settings-card'
 import { GlobalSettingsCard } from './global-settings-card'
 import { GrokSettingsCard } from './grok-settings-card'
+import { getModelPricingDefaults } from './model-pricing-defaults'
+import { RatioSettingsCard } from './ratio-settings-card'
 
 function formatJsonForEditor(value: string, fallback: string) {
   const raw = (value ?? '').toString().trim()
@@ -60,6 +63,38 @@ const MODELS_SECTIONS = [
               settings['general_setting.ping_interval_seconds'],
           },
         }}
+      />
+    ),
+  },
+
+  {
+    id: 'exchange-rate',
+    titleKey: 'Pricing & Display',
+    build: (settings: ModelSettings) => (
+      <ExchangeRateSection
+        defaultValues={{
+          USDExchangeRate: settings.USDExchangeRate,
+          'exchange_rate_setting.auto_sync_enabled':
+            settings['exchange_rate_setting.auto_sync_enabled'],
+          'exchange_rate_setting.last_sync_at':
+            settings['exchange_rate_setting.last_sync_at'],
+        }}
+      />
+    ),
+  },
+
+  {
+    id: 'model-pricing',
+    titleKey: 'Model Pricing',
+    build: (settings: ModelSettings) => (
+      <RatioSettingsCard
+        titleKey='Model Pricing'
+        modelDefaults={getModelPricingDefaults(settings)}
+        toolPricesDefault={settings['tool_price_setting.prices']}
+        visibleTabs={['models', 'unset-models', 'tool-prices', 'upstream-sync']}
+        upstreamPassthrough={
+          settings['billing_setting.upstream_passthrough'] ?? false
+        }
       />
     ),
   },

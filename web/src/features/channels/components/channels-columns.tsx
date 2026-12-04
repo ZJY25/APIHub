@@ -33,7 +33,6 @@ import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { BadgeListCell } from '@/components/data-table'
-import { GroupBadge } from '@/components/group-badge'
 import { ProviderBadge } from '@/components/provider-badge'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
 import { TableId } from '@/components/table-id'
@@ -48,7 +47,7 @@ import {
 } from '@/components/ui/tooltip'
 import { toIntlLocale } from '@/i18n/languages'
 import {
-  formatCurrencyFromUSD,
+  formatCurrencyFromCNY,
   formatQuotaWithCurrency,
   getCurrencyLabel,
 } from '@/lib/currency'
@@ -77,7 +76,6 @@ import {
   getResponseTimeConfig,
   isMultiKeyChannel,
   parseModelsList,
-  parseGroupsList,
   parseChannelSettings,
   channelsQueryKeys,
   handleUpdateChannelField,
@@ -375,7 +373,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
     })
   )
   const remainingFull = withSuffix(
-    formatCurrencyFromUSD(balance, balanceFormatOptions)
+    formatCurrencyFromCNY(balance, balanceFormatOptions)
   )
   const usedDisplay =
     usedFull.length > MAX_INLINE_BALANCE_CHARS
@@ -390,7 +388,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
   const remainingDisplay =
     remainingFull.length > MAX_INLINE_BALANCE_CHARS
       ? withSuffix(
-          formatCurrencyFromUSD(balance, {
+          formatCurrencyFromCNY(balance, {
             compact: true,
             locale,
             showSymbol: layout !== 'card',
@@ -470,7 +468,7 @@ export function BalanceCell({ channel }: { channel: Channel }) {
       if (response.success && response.balance !== undefined) {
         toast.success(
           t('Balance updated: {{balance}}', {
-            balance: formatCurrencyFromUSD(response.balance, {
+            balance: formatCurrencyFromCNY(response.balance, {
               digitsLarge: 2,
               digitsSmall: 2,
               abbreviate: false,
@@ -1093,39 +1091,6 @@ export function useChannelsColumns(
           )
         },
         size: 200,
-        enableSorting: false,
-      },
-
-      // Group column
-      {
-        accessorKey: 'group',
-        header: t('Groups'),
-        meta: { mobileHidden: true },
-        cell: ({ row }) => {
-          const group = row.getValue('group') as string
-          const groupArray = parseGroupsList(group)
-          return (
-            <BadgeListCell
-              items={groupArray.map((g) => (
-                <GroupBadge
-                  key={g}
-                  group={g}
-                  label={sensitiveVisible ? undefined : SENSITIVE_MASK}
-                  size='sm'
-                />
-              ))}
-            />
-          )
-        },
-        filterFn: (row, id, value) => {
-          if (!value || value.length === 0 || value.includes('all')) {
-            return true
-          }
-          const group = row.getValue(id) as string
-          const groupArray = parseGroupsList(group)
-          return groupArray.some((g) => value.includes(g))
-        },
-        size: 150,
         enableSorting: false,
       },
 

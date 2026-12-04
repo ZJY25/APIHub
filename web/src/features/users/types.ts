@@ -88,33 +88,13 @@ export interface OrgDepartment {
   id: number
   name: string
   description?: string
+  group?: string
   status?: number
   policy_version?: number
   external_id?: string
   source?: string
   member_count?: number
   teams?: OrgTeam[] | null
-}
-
-export interface ProjectMember {
-  user_id: string
-  username: string
-  display_name: string
-  role: string
-}
-
-export interface Project {
-  id: number
-  name: string
-  description?: string
-  department_id: number
-  owner_user_id?: string
-  status: number
-  policy_version?: number
-  quota_budget: number
-  quota_allocated: number
-  quota_remaining: number
-  members: ProjectMember[]
 }
 
 export const userListSchema = z.array(userSchema)

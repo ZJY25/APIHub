@@ -138,7 +138,6 @@ export function parseTaskResult() { return {}; }
 		Key:          "key-1",
 		Status:       common.ChannelStatusEnabled,
 		Name:         "ch-1",
-		Group:        "default",
 		Models:       "alias-model,declared-model",
 		ModelMapping: &mapping,
 	}).Error)
@@ -244,9 +243,8 @@ func TestPreConsumePolicyDatabaseMatrix(t *testing.T) {
 				assert.Equal(t, stored[key], saved.Value, "invalid saves must preserve the previous value")
 			}
 			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-				"billing_setting.billing_mode":    `{"policy-model":"tiered_expr"}`,
-				"billing_setting.billing_expr":    `{"policy-model":"tier(\"base\", p * 3 + c * 15)"}`,
-				"group_ratio_setting.group_ratio": `{"default":1}`,
+				"billing_setting.billing_mode": `{"policy-model":"tiered_expr"}`,
+				"billing_setting.billing_expr": `{"policy-model":"tier(\"base\", p * 3 + c * 15)"}`,
 			}))
 			cases := []struct {
 				name                  string
@@ -270,14 +268,14 @@ func TestPreConsumePolicyDatabaseMatrix(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					require.NoError(t, model.UpdateOption("quota_setting.trust_quota_usd", strconv.FormatFloat(tc.threshold, 'f', -1, 64)))
 					require.NoError(t, model.UpdateOption("quota_setting.pre_consume_multiplier", strconv.FormatFloat(tc.multiplier, 'f', -1, 64)))
-					user := model.User{Username: fmt.Sprintf("policy-user-%d", i), Quota: tc.wallet, Group: "default", AffCode: fmt.Sprintf("policy-aff-%d", i)}
+					user := model.User{Username: fmt.Sprintf("policy-user-%d", i), Quota: tc.wallet, AffCode: fmt.Sprintf("policy-aff-%d", i)}
 					require.NoError(t, db.Create(&user).Error)
 					token := model.Token{UserId: user.Id, Key: fmt.Sprintf("policy-token-%d", i), RemainQuota: tc.token, UnlimitedQuota: tc.unlimited}
 					require.NoError(t, db.Create(&token).Error)
 					ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 					ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 					ctx.Set("token_quota", tc.token)
-					info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, TokenUnlimited: tc.unlimited, ForcePreConsume: tc.force, OriginModelName: "policy-model", UserGroup: "default", UsingGroup: "default", BillingRequestInput: &billingexpr.RequestInput{}}
+					info := &relaycommon.RelayInfo{UserId: user.Id, TokenId: token.Id, TokenKey: token.Key, TokenUnlimited: tc.unlimited, ForcePreConsume: tc.force, OriginModelName: "policy-model", BillingRequestInput: &billingexpr.RequestInput{}}
 					info.UserSetting.BillingPreference = "wallet_only"
 					price, err := helper.ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{MaxTokens: 10000})
 					require.NoError(t, err)
@@ -309,15 +307,14 @@ func TestPreConsumeMultiplierRejectsInvalidRuntimeAndOverflow(t *testing.T) {
 	previous := config.GlobalConfig.ExportAllConfigs()
 	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(previous)) })
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-		"billing_setting.billing_mode":    `{"policy-overflow":"tiered_expr"}`,
-		"billing_setting.billing_expr":    `{"policy-overflow":"tier(\"base\", p * 3)"}`,
-		"group_ratio_setting.group_ratio": `{"default":1}`,
+		"billing_setting.billing_mode": `{"policy-overflow":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"policy-overflow":"tier(\"base\", p * 3)"}`,
 	}))
 	for _, multiplier := range []float64{0, -0.5, math.NaN(), math.Inf(1), math.MaxFloat64} {
 		operation_setting.GetQuotaSetting().PreConsumeMultiplier = multiplier
 		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-		info := &relaycommon.RelayInfo{OriginModelName: "policy-overflow", UserGroup: "default", UsingGroup: "default", BillingRequestInput: &billingexpr.RequestInput{}}
+		info := &relaycommon.RelayInfo{OriginModelName: "policy-overflow", BillingRequestInput: &billingexpr.RequestInput{}}
 		_, err := helper.ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.Error(t, err)
 		assert.Nil(t, info.Billing)

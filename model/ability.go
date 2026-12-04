@@ -1,7 +1,7 @@
 package model
 
 import (
-	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -16,7 +16,6 @@ import (
 )
 
 type Ability struct {
-	Group     string  `json:"group" gorm:"type:varchar(64);primaryKey;autoIncrement:false"`
 	Model     string  `json:"model" gorm:"type:varchar(255);primaryKey;autoIncrement:false"`
 	ChannelId int     `json:"channel_id" gorm:"primaryKey;autoIncrement:false;index"`
 	Enabled   bool    `json:"enabled"`
@@ -40,17 +39,64 @@ func GetAllEnableAbilityWithChannels() ([]AbilityWithChannel, error) {
 	return abilities, err
 }
 
-func GetGroupEnabledModels(group string) []string {
-	var models []string
-	// Find distinct models
-	DB.Table("abilities").Where(commonGroupCol+" = ? and enabled = ?", group, true).Distinct("model").Pluck("model", &models)
-	return models
-}
-
 func GetEnabledModels() []string {
 	var models []string
 	// Find distinct models
 	DB.Table("abilities").Where("enabled = ?", true).Distinct("model").Pluck("model", &models)
+	return models
+}
+
+// GetDepartmentEnabledModels returns the models reachable by a user in the
+// given department: the union of the models of public channels and of the
+// channels bound to that department.
+func GetDepartmentEnabledModels(departmentId int) []string {
+	if !common.MemoryCacheEnabled {
+		return getDepartmentEnabledModelsDB(departmentId)
+	}
+
+	channelSyncLock.RLock()
+	defer channelSyncLock.RUnlock()
+
+	models := make([]string, 0, len(model2channels))
+	for modelName, channelIds := range model2channels {
+		if len(filterChannelsForDepartment(channelIds, departmentId)) > 0 {
+			models = append(models, modelName)
+		}
+	}
+	sort.Strings(models)
+	return models
+}
+
+func getDepartmentEnabledModelsDB(departmentId int) []string {
+	var rows []struct {
+		Model     string
+		ChannelId int
+	}
+	if err := DB.Table("abilities").Select("DISTINCT model, channel_id").Where("enabled = ?", true).Scan(&rows).Error; err != nil {
+		return nil
+	}
+	var bindings []ChannelDepartment
+	if err := DB.Find(&bindings).Error; err != nil {
+		return nil
+	}
+	boundDepartments := make(map[int][]int, len(bindings))
+	for _, binding := range bindings {
+		boundDepartments[binding.ChannelId] = append(boundDepartments[binding.ChannelId], binding.DepartmentId)
+	}
+	seen := make(map[string]struct{}, len(rows))
+	models := make([]string, 0, len(rows))
+	for _, row := range rows {
+		departments := boundDepartments[row.ChannelId]
+		if len(departments) > 0 && (departmentId <= 0 || !slices.Contains(departments, departmentId)) {
+			continue
+		}
+		if _, duplicate := seen[row.Model]; duplicate {
+			continue
+		}
+		seen[row.Model] = struct{}{}
+		models = append(models, row.Model)
+	}
+	sort.Strings(models)
 	return models
 }
 
@@ -60,116 +106,121 @@ func GetAllEnableAbilities() []Ability {
 	return abilities
 }
 
-func getPriority(group string, model string, retry int) (int, error) {
-
-	var priorities []int
-	err := DB.Model(&Ability{}).
-		Select("DISTINCT(priority)").
-		Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true).
-		Order("priority DESC").              // 按优先级降序排序
-		Pluck("priority", &priorities).Error // Pluck用于将查询的结果直接扫描到一个切片中
-
-	if err != nil {
-		// 处理错误
-		return 0, err
+// pickChannelFromAbilities applies the retry/priority/weight rules to an
+// already filtered ability list and loads the winning channel.
+func pickChannelFromAbilities(abilities []Ability, retry int) (*Channel, error) {
+	if len(abilities) == 0 {
+		return nil, nil
 	}
-
-	if len(priorities) == 0 {
-		// 如果没有查询到优先级，则返回错误
-		return 0, errors.New("database consistency is broken")
-	}
-
-	// 确定要使用的优先级
-	var priorityToUse int
-	if retry >= len(priorities) {
-		// 如果重试次数大于优先级数，则使用最小的优先级
-		priorityToUse = priorities[len(priorities)-1]
-	} else {
-		priorityToUse = priorities[retry]
-	}
-	return priorityToUse, nil
-}
-
-func getChannelQuery(group string, model string, retry int) (*gorm.DB, error) {
-	maxPrioritySubQuery := DB.Model(&Ability{}).Select("MAX(priority)").Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true)
-	channelQuery := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ? and priority = (?)", group, model, true, maxPrioritySubQuery)
-	if retry != 0 {
-		priority, err := getPriority(group, model, retry)
-		if err != nil {
-			return nil, err
-		} else {
-			channelQuery = DB.Where(commonGroupCol+" = ? and model = ? and enabled = ? and priority = ?", group, model, true, priority)
+	priorities := make([]int64, 0)
+	seen := make(map[int64]bool)
+	for _, ability := range abilities {
+		priority := int64(0)
+		if ability.Priority != nil {
+			priority = *ability.Priority
+		}
+		if !seen[priority] {
+			seen[priority] = true
+			priorities = append(priorities, priority)
 		}
 	}
-
-	return channelQuery, nil
+	sort.Slice(priorities, func(i, j int) bool { return priorities[i] > priorities[j] })
+	if retry >= len(priorities) {
+		retry = len(priorities) - 1
+	}
+	targetPriority := priorities[retry]
+	abilities = lo.Filter(abilities, func(ability Ability, _ int) bool {
+		return ability.Priority == nil && targetPriority == 0 || ability.Priority != nil && *ability.Priority == targetPriority
+	})
+	channel := Channel{}
+	// Randomly choose one
+	weightSum := uint(0)
+	for _, ability_ := range abilities {
+		weightSum += ability_.Weight + 10
+	}
+	// Randomly choose one
+	weight := common.GetRandomInt(int(weightSum))
+	for _, ability_ := range abilities {
+		weight -= int(ability_.Weight) + 10
+		if weight <= 0 {
+			channel.Id = ability_.ChannelId
+			break
+		}
+	}
+	if channel.Id == 0 {
+		return nil, nil
+	}
+	if err := DB.First(&channel, "id = ?", channel.Id).Error; err != nil {
+		return nil, err
+	}
+	return &channel, nil
 }
 
-func GetChannel(
-	group string,
+// GetChannelForDepartment is the database path of
+// GetRandomSatisfiedChannelForDepartment. It mirrors GetChannel but keeps only
+// channels that are public or bound to the department.
+func GetChannelForDepartment(
+	departmentId int,
 	model string,
 	retry int,
 	filters []dto.ChannelFilter,
 ) (*Channel, error) {
-	var abilities []Ability
-	err := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, model, true).Order("priority DESC, weight DESC").Find(&abilities).Error
+	abilities, err := departmentAbilities(departmentId, model)
 	if err != nil {
 		return nil, err
 	}
 	abilities = filterAbilitiesByConstraints(abilities, model, filters)
-	// Like the memory cache, retry with the routing name (for example without
-	// @ modifiers) when no channel serves the exact name.
-	if normalized := ratio_setting.RoutingMatchModelName(model); len(abilities) == 0 && normalized != "" && normalized != model {
-		err = DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, normalized, true).Order("priority DESC, weight DESC").Find(&abilities).Error
-		if err != nil {
-			return nil, err
-		}
-		abilities = filterAbilitiesByConstraints(abilities, model, filters)
-	}
-	if len(abilities) > 0 {
-		priorities := make([]int64, 0)
-		seen := make(map[int64]bool)
-		for _, ability := range abilities {
-			priority := int64(0)
-			if ability.Priority != nil {
-				priority = *ability.Priority
+	if len(abilities) == 0 {
+		if normalized := ratio_setting.RoutingMatchModelName(model); normalized != "" && normalized != model {
+			abilities, err = departmentAbilities(departmentId, normalized)
+			if err != nil {
+				return nil, err
 			}
-			if !seen[priority] {
-				seen[priority] = true
-				priorities = append(priorities, priority)
-			}
+			abilities = filterAbilitiesByConstraints(abilities, model, filters)
 		}
-		sort.Slice(priorities, func(i, j int) bool { return priorities[i] > priorities[j] })
-		if retry >= len(priorities) {
-			retry = len(priorities) - 1
-		}
-		targetPriority := priorities[retry]
-		abilities = lo.Filter(abilities, func(ability Ability, _ int) bool {
-			return ability.Priority == nil && targetPriority == 0 || ability.Priority != nil && *ability.Priority == targetPriority
-		})
 	}
-	channel := Channel{}
-	if len(abilities) > 0 {
-		// Randomly choose one
-		weightSum := uint(0)
-		for _, ability_ := range abilities {
-			weightSum += ability_.Weight + 10
-		}
-		// Randomly choose one
-		weight := common.GetRandomInt(int(weightSum))
-		for _, ability_ := range abilities {
-			weight -= int(ability_.Weight) + 10
-			//log.Printf("weight: %d, ability weight: %d", weight, *ability_.Weight)
-			if weight <= 0 {
-				channel.Id = ability_.ChannelId
-				break
-			}
-		}
-	} else {
-		return nil, nil
+	return pickChannelFromAbilities(abilities, retry)
+}
+
+// departmentAbilities loads the enabled abilities of a model and drops the ones
+// whose channel is bound to another department.
+func departmentAbilities(departmentId int, modelName string) ([]Ability, error) {
+	var abilities []Ability
+	err := DB.Where("model = ? and enabled = ?", modelName, true).Order("priority DESC, weight DESC").Find(&abilities).Error
+	if err != nil {
+		return nil, err
 	}
-	err = DB.First(&channel, "id = ?", channel.Id).Error
-	return &channel, err
+	if len(abilities) == 0 {
+		return abilities, nil
+	}
+	channelIds := make([]int, 0, len(abilities))
+	for _, ability := range abilities {
+		channelIds = append(channelIds, ability.ChannelId)
+	}
+	var bindings []ChannelDepartment
+	if err := DB.Where("channel_id IN ?", channelIds).Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	boundDepartments := make(map[int][]int, len(bindings))
+	for _, binding := range bindings {
+		boundDepartments[binding.ChannelId] = append(boundDepartments[binding.ChannelId], binding.DepartmentId)
+	}
+	// A channel declares one row per group; routing no longer uses groups, so
+	// keep a single row per channel to avoid skewing the weighted choice.
+	kept := make([]Ability, 0, len(abilities))
+	seenChannels := make(map[int]struct{}, len(abilities))
+	for _, ability := range abilities {
+		if _, duplicate := seenChannels[ability.ChannelId]; duplicate {
+			continue
+		}
+		departments := boundDepartments[ability.ChannelId]
+		if len(departments) > 0 && (departmentId <= 0 || !slices.Contains(departments, departmentId)) {
+			continue
+		}
+		seenChannels[ability.ChannelId] = struct{}{}
+		kept = append(kept, ability)
+	}
+	return kept, nil
 }
 
 // filterAbilitiesByConstraints applies the same ChannelSatisfiesFilters
@@ -224,27 +275,22 @@ func identityFilterRequiresKey(filters []dto.ChannelFilter) bool {
 
 func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 	models_ := strings.Split(channel.Models, ",")
-	groups_ := strings.Split(channel.Group, ",")
 	abilitySet := make(map[string]struct{})
 	abilities := make([]Ability, 0, len(models_))
 	for _, model := range models_ {
-		for _, group := range groups_ {
-			key := group + "|" + model
-			if _, exists := abilitySet[key]; exists {
-				continue
-			}
-			abilitySet[key] = struct{}{}
-			ability := Ability{
-				Group:     group,
-				Model:     model,
-				ChannelId: channel.Id,
-				Enabled:   channel.Status == common.ChannelStatusEnabled,
-				Priority:  channel.Priority,
-				Weight:    uint(channel.GetWeight()),
-				Tag:       channel.Tag,
-			}
-			abilities = append(abilities, ability)
+		if _, exists := abilitySet[model]; exists {
+			continue
 		}
+		abilitySet[model] = struct{}{}
+		ability := Ability{
+			Model:     model,
+			ChannelId: channel.Id,
+			Enabled:   channel.Status == common.ChannelStatusEnabled,
+			Priority:  channel.Priority,
+			Weight:    uint(channel.GetWeight()),
+			Tag:       channel.Tag,
+		}
+		abilities = append(abilities, ability)
 	}
 	if len(abilities) == 0 {
 		return nil
@@ -296,27 +342,22 @@ func (channel *Channel) UpdateAbilities(tx *gorm.DB) error {
 
 	// Then add new abilities
 	models_ := channel.GetModels()
-	groups_ := strings.Split(channel.Group, ",")
 	abilitySet := make(map[string]struct{})
 	abilities := make([]Ability, 0, len(models_))
 	for _, model := range models_ {
-		for _, group := range groups_ {
-			key := group + "|" + model
-			if _, exists := abilitySet[key]; exists {
-				continue
-			}
-			abilitySet[key] = struct{}{}
-			ability := Ability{
-				Group:     group,
-				Model:     model,
-				ChannelId: channel.Id,
-				Enabled:   channel.Status == common.ChannelStatusEnabled,
-				Priority:  channel.Priority,
-				Weight:    uint(channel.GetWeight()),
-				Tag:       channel.Tag,
-			}
-			abilities = append(abilities, ability)
+		if _, exists := abilitySet[model]; exists {
+			continue
 		}
+		abilitySet[model] = struct{}{}
+		ability := Ability{
+			Model:     model,
+			ChannelId: channel.Id,
+			Enabled:   channel.Status == common.ChannelStatusEnabled,
+			Priority:  channel.Priority,
+			Weight:    uint(channel.GetWeight()),
+			Tag:       channel.Tag,
+		}
+		abilities = append(abilities, ability)
 	}
 
 	if len(abilities) > 0 {

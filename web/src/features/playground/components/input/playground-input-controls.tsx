@@ -21,21 +21,23 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PromptInputButton } from '@/components/ai-elements/prompt-input'
-import { ModelGroupSelector } from '@/components/model-group-selector'
+import { ModelSelector } from '@/components/model-selector'
 
 import { getInputControlState } from '../../lib'
-import type { GroupOption, ModelOption } from '../../types'
+import type { ModelOption, PlaygroundApiKeyOption } from '../../types'
+import { PlaygroundApiKeySelector } from './playground-api-key-selector'
 
 type PlaygroundInputControlsProps = {
   disabled?: boolean
-  groups: GroupOption[]
-  groupValue: string
   isGenerating?: boolean
   isModelLoading?: boolean
   models: ModelOption[]
   modelValue: string
-  onGroupChange: (value: string) => void
   onModelChange: (value: string) => void
+  apiKeyOptions?: PlaygroundApiKeyOption[]
+  apiKeyValue?: number | null
+  onApiKeyChange?: (tokenId: number | null) => void
+  isApiKeyLoading?: boolean
   onStop?: () => void
   text: string
   tools: ReactNode
@@ -43,14 +45,15 @@ type PlaygroundInputControlsProps = {
 
 export function PlaygroundInputControls({
   disabled,
-  groups,
-  groupValue,
   isGenerating,
   isModelLoading = false,
   models,
   modelValue,
-  onGroupChange,
   onModelChange,
+  apiKeyOptions,
+  apiKeyValue,
+  onApiKeyChange,
+  isApiKeyLoading = false,
   onStop,
   text,
   tools,
@@ -59,7 +62,6 @@ export function PlaygroundInputControls({
   const { canSubmit, isSelectorDisabled, shouldShowStop } =
     getInputControlState({
       disabled,
-      groups,
       hasStopHandler: Boolean(onStop),
       isGenerating,
       isModelLoading,
@@ -68,15 +70,23 @@ export function PlaygroundInputControls({
     })
 
   const renderSelector = () => (
-    <ModelGroupSelector
-      selectedModel={modelValue}
-      models={models}
-      onModelChange={onModelChange}
-      selectedGroup={groupValue}
-      groups={groups}
-      onGroupChange={onGroupChange}
-      disabled={isSelectorDisabled}
-    />
+    <div className='flex min-w-0 items-center gap-2'>
+      {onApiKeyChange ? (
+        <PlaygroundApiKeySelector
+          disabled={Boolean(disabled)}
+          isLoading={isApiKeyLoading}
+          onChange={onApiKeyChange}
+          options={apiKeyOptions ?? []}
+          value={apiKeyValue ?? null}
+        />
+      ) : null}
+      <ModelSelector
+        selectedModel={modelValue}
+        models={models}
+        onModelChange={onModelChange}
+        disabled={isSelectorDisabled}
+      />
+    </div>
   )
 
   const renderSubmitButton = () =>

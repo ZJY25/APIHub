@@ -96,17 +96,15 @@ func AppendRelayLogAdminInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 	}
 }
 
-func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, modelRatio, groupRatio, completionRatio float64,
-	cacheTokens int, cacheRatio float64, modelPrice float64, userGroupRatio float64) *model.LogOther {
+func GenerateTextOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, modelRatio, completionRatio float64,
+	cacheTokens int, cacheRatio float64, modelPrice float64) *model.LogOther {
 	MarkRequestPolicySuccess(ctx, relayInfo.StreamStatus)
 	other := model.NewLogOther()
 	other.SetPublic("model_ratio", modelRatio)
-	other.SetPublic("group_ratio", groupRatio)
 	other.SetPublic("completion_ratio", completionRatio)
 	other.SetPublic("cache_tokens", cacheTokens)
 	other.SetPublic("cache_ratio", cacheRatio)
 	other.SetPublic("model_price", modelPrice)
-	other.SetPublic("user_group_ratio", userGroupRatio)
 	other.SetPublic("frt", float64(relayInfo.FirstResponseTime.UnixMilli()-relayInfo.StartTime.UnixMilli()))
 	if relayInfo.ReasoningEffort != "" {
 		other.SetPublic("reasoning_effort", relayInfo.ReasoningEffort)
@@ -186,50 +184,21 @@ func appendBillingInfo(relayInfo *relaycommon.RelayInfo, other *model.LogOther) 
 	if relayInfo == nil || other == nil {
 		return
 	}
-	// billing_source: "wallet" or "subscription"
+	// billing_source
 	if relayInfo.BillingSource != "" {
 		other.SetPublic("billing_source", relayInfo.BillingSource)
 	}
 	if relayInfo.UserSetting.BillingPreference != "" {
 		other.SetPublic("billing_preference", relayInfo.UserSetting.BillingPreference)
 	}
-	if relayInfo.BillingSource == "subscription" {
-		if relayInfo.SubscriptionId != 0 {
-			other.SetPublic("subscription_id", relayInfo.SubscriptionId)
+	// An inheriting member is funded by a shared pool; record which one and how
+	// much it had left so an exhausted budget can be audited from the log.
+	if relayInfo.OrgQuotaScope != "" {
+		other.SetAdmin("org_scope", relayInfo.OrgQuotaScope)
+		other.SetAdmin("org_id", relayInfo.OrgQuotaScopeId)
+		if remaining, err := model.GetOrgQuotaPoolRemaining(relayInfo.OrgQuotaScope, relayInfo.OrgQuotaScopeId); err == nil {
+			other.SetAdmin("org_remaining", remaining)
 		}
-		if relayInfo.SubscriptionPreConsumed > 0 {
-			other.SetPublic("subscription_pre_consumed", relayInfo.SubscriptionPreConsumed)
-		}
-		// post_delta: settlement delta applied after actual usage is known (can be negative for refund)
-		if relayInfo.SubscriptionPostDelta != 0 {
-			other.SetPublic("subscription_post_delta", relayInfo.SubscriptionPostDelta)
-		}
-		if relayInfo.SubscriptionPlanId != 0 {
-			other.SetPublic("subscription_plan_id", relayInfo.SubscriptionPlanId)
-		}
-		if relayInfo.SubscriptionPlanTitle != "" {
-			other.SetPublic("subscription_plan_title", relayInfo.SubscriptionPlanTitle)
-		}
-		// Compute "this request" subscription consumed + remaining
-		consumed := relayInfo.SubscriptionPreConsumed + relayInfo.SubscriptionPostDelta
-		usedFinal := relayInfo.SubscriptionAmountUsedAfterPreConsume + relayInfo.SubscriptionPostDelta
-		if consumed < 0 {
-			consumed = 0
-		}
-		if usedFinal < 0 {
-			usedFinal = 0
-		}
-		if relayInfo.SubscriptionAmountTotal > 0 {
-			remain := max(relayInfo.SubscriptionAmountTotal-usedFinal, 0)
-			other.SetPublic("subscription_total", relayInfo.SubscriptionAmountTotal)
-			other.SetPublic("subscription_used", usedFinal)
-			other.SetPublic("subscription_remain", remain)
-		}
-		if consumed > 0 {
-			other.SetPublic("subscription_consumed", consumed)
-		}
-		// Wallet quota is not deducted when billed from subscription.
-		other.SetPublic("wallet_quota_deducted", 0)
 	}
 }
 
@@ -272,8 +241,8 @@ func appendFinalRequestFormat(relayInfo *relaycommon.RelayInfo, other *model.Log
 	}
 }
 
-func GenerateWssOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.RealtimeUsage, modelRatio, groupRatio, completionRatio, audioRatio, audioCompletionRatio, modelPrice, userGroupRatio float64) *model.LogOther {
-	info := GenerateTextOtherInfo(ctx, relayInfo, modelRatio, groupRatio, completionRatio, 0, 0.0, modelPrice, userGroupRatio)
+func GenerateWssOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.RealtimeUsage, modelRatio, completionRatio, audioRatio, audioCompletionRatio, modelPrice float64) *model.LogOther {
+	info := GenerateTextOtherInfo(ctx, relayInfo, modelRatio, completionRatio, 0, 0.0, modelPrice)
 	info.SetPublic("ws", true)
 	info.SetPublic("audio_input", usage.InputTokenDetails.AudioTokens)
 	info.SetPublic("audio_output", usage.OutputTokenDetails.AudioTokens)
@@ -284,8 +253,8 @@ func GenerateWssOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	return info
 }
 
-func GenerateAudioOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, modelRatio, groupRatio, completionRatio, audioRatio, audioCompletionRatio, modelPrice, userGroupRatio float64) *model.LogOther {
-	info := GenerateTextOtherInfo(ctx, relayInfo, modelRatio, groupRatio, completionRatio, 0, 0.0, modelPrice, userGroupRatio)
+func GenerateAudioOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, usage *dto.Usage, modelRatio, completionRatio, audioRatio, audioCompletionRatio, modelPrice float64) *model.LogOther {
+	info := GenerateTextOtherInfo(ctx, relayInfo, modelRatio, completionRatio, 0, 0.0, modelPrice)
 	info.SetPublic("audio", true)
 	info.SetPublic("audio_input", usage.PromptTokensDetails.AudioTokens)
 	info.SetPublic("audio_output", usage.CompletionTokenDetails.AudioTokens)
@@ -296,13 +265,13 @@ func GenerateAudioOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, 
 	return info
 }
 
-func GenerateClaudeOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, modelRatio, groupRatio, completionRatio float64,
+func GenerateClaudeOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, modelRatio, completionRatio float64,
 	cacheTokens int, cacheRatio float64,
 	cacheCreationTokens int, cacheCreationRatio float64,
 	cacheCreationTokens5m int, cacheCreationRatio5m float64,
 	cacheCreationTokens1h int, cacheCreationRatio1h float64,
-	modelPrice float64, userGroupRatio float64) *model.LogOther {
-	info := GenerateTextOtherInfo(ctx, relayInfo, modelRatio, groupRatio, completionRatio, cacheTokens, cacheRatio, modelPrice, userGroupRatio)
+	modelPrice float64) *model.LogOther {
+	info := GenerateTextOtherInfo(ctx, relayInfo, modelRatio, completionRatio, cacheTokens, cacheRatio, modelPrice)
 	info.SetPublic("claude", true)
 	info.SetPublic("cache_creation_tokens", cacheCreationTokens)
 	info.SetPublic("cache_creation_ratio", cacheCreationRatio)
@@ -320,10 +289,6 @@ func GenerateClaudeOtherInfo(ctx *gin.Context, relayInfo *relaycommon.RelayInfo,
 func GenerateMjOtherInfo(relayInfo *relaycommon.RelayInfo, priceData hosttypes.PriceData) *model.LogOther {
 	other := model.NewLogOther()
 	other.SetPublic("model_price", priceData.ModelPrice)
-	other.SetPublic("group_ratio", priceData.GroupRatioInfo.GroupRatio)
-	if priceData.GroupRatioInfo.HasSpecialRatio {
-		other.SetPublic("user_group_ratio", priceData.GroupRatioInfo.GroupSpecialRatio)
-	}
 	appendRequestPath(nil, relayInfo, other)
 	return other
 }

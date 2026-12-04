@@ -27,7 +27,7 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   pricingOptions,
@@ -107,6 +107,15 @@ function TableFixture(props: { prices: PricingSyncModels }) {
     />
   )
 }
+beforeEach(() => {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
+  })
+})
 afterEach(() => {
   cleanup()
   useSystemConfigStore
@@ -489,6 +498,142 @@ describe('pricing synchronization', () => {
       get.mock.calls.filter(([url]) => url === '/api/option/model_pricing')
         .length
     ).toBeGreaterThanOrEqual(2)
+  })
+
+  it('imports only expressions and hides adjustments in upstream passthrough mode', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url === '/api/ratio_sync/channels') {
+        return {
+          data: {
+            success: true,
+            data: [
+              {
+                id: 7,
+                name: 'Upstream',
+                base_url: 'https://example.test',
+                type: 1,
+                status: 1,
+              },
+              {
+                id: 8,
+                name: 'Legacy',
+                base_url: 'https://legacy.test',
+                type: 1,
+                status: 1,
+              },
+            ],
+          },
+        }
+      }
+      return {
+        data: {
+          success: true,
+          data: {
+            entries: [
+              {
+                model_name: 'm',
+                version: 'v1',
+                configured: {},
+                effective: {},
+              },
+            ],
+            empty_version: 'empty',
+            options: pricingOptions({}),
+          },
+        },
+      }
+    })
+    vi.spyOn(api, 'post').mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          differences: {},
+          prices: {
+            m: {
+              current: {},
+              upstreams: {
+                'Upstream(7)': {
+                  billing_mode: 'tiered_expr',
+                  billing_expr: expression,
+                },
+                'Legacy(8)': {
+                  model_ratio: 1,
+                  completion_ratio: 2,
+                },
+              },
+            },
+          },
+          test_results: [
+            { name: 'Upstream(7)', status: 'success' },
+            { name: 'Legacy(8)', status: 'success' },
+          ],
+        },
+      },
+    })
+    const patch = vi.spyOn(api, 'patch').mockResolvedValue({
+      data: { success: true },
+    })
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <UpstreamRatioSync upstreamPassthrough />
+      </QueryClientProvider>
+    )
+    expect(
+      screen.getByText('Upstream prices are imported literally without adjustments.')
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'Set selected prices' })
+    ).not.toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Select price sources' })
+    )
+    await user.click(
+      await screen.findByRole('checkbox', { name: 'Select Upstream' })
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirm Selection' }))
+    expect(
+      await screen.findByRole('checkbox', {
+        name: 'Select price for m from Upstream(7)',
+      })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole('checkbox', {
+        name: 'Select price for m from Legacy(8)',
+      })
+    ).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: 'Select price for m from Upstream(7)',
+      })
+    )
+    await user.click(screen.getByRole('button', { name: 'Apply Sync' }))
+    await user.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'Preview price changes' })
+      ).getByRole('button', { name: 'Confirm Changes' })
+    )
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith('/api/option/model_pricing', {
+        changes: [
+          {
+            model_name: 'm',
+            expected_version: 'v1',
+            pricing: {
+              'billing_setting.billing_mode': 'tiered_expr',
+              'billing_setting.billing_expr': expression,
+            },
+          },
+        ],
+      })
+    )
   })
 })
 

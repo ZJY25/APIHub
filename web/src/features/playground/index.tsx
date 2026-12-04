@@ -20,6 +20,7 @@ import { PlaygroundChat } from './components/chat/playground-chat'
 import { PlaygroundInput } from './components/input/playground-input'
 import {
   useChatHandler,
+  usePlaygroundApiKey,
   usePlaygroundConversation,
   usePlaygroundOptions,
   usePlaygroundState,
@@ -32,18 +33,25 @@ export function Playground() {
     messages,
     isLoadingMessages,
     models,
-    groups,
     updateMessages,
     setModels,
-    setGroups,
     updateConfig,
     updateParameterEnabled,
     clearMessages,
   } = usePlaygroundState()
 
+  const {
+    apiKey,
+    selectedTokenId,
+    selectToken,
+    tokenOptions,
+    isLoadingApiKey,
+  } = usePlaygroundApiKey()
+
   const { sendChat, stopGeneration, isGenerating } = useChatHandler({
     config,
     parameterEnabled,
+    apiKey,
     onMessageUpdate: updateMessages,
   })
 
@@ -67,9 +75,9 @@ export function Playground() {
   }
 
   const { isLoadingModels } = usePlaygroundOptions({
-    currentGroup: config.group,
+    apiKey,
+    selectedTokenId,
     currentModel: config.model,
-    setGroups,
     setModels,
     updateConfig,
   })
@@ -96,15 +104,16 @@ export function Playground() {
       {/* Input area: center content and constrain to the same container width */}
       <div className='mx-auto w-full max-w-4xl'>
         <PlaygroundInput
+          apiKeyOptions={tokenOptions}
+          apiKeyValue={selectedTokenId}
           config={config}
-          disabled={isGenerating}
-          groups={groups}
-          groupValue={config.group}
+          disabled={isGenerating || isLoadingApiKey}
+          isApiKeyLoading={isLoadingApiKey}
           isGenerating={isGenerating}
           isModelLoading={isLoadingModels}
           modelValue={config.model}
           models={models}
-          onGroupChange={(value) => updateConfig('group', value)}
+          onApiKeyChange={selectToken}
           onConfigChange={updateConfig}
           onClearMessages={handleClearMessages}
           onModelChange={(value) => updateConfig('model', value)}

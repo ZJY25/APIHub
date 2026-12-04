@@ -55,7 +55,7 @@ func setupAccessTokenAudit(t *testing.T) (*model.User, string) {
 		common.RedisEnabled = previousRedis
 	})
 	token := "legacy-opaque-token"
-	user := &model.User{Username: "audit-owner", Password: "placeholder", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, Group: "default", AccessToken: &token, AuthVersion: 1, AffCode: "audit-owner"}
+	user := &model.User{Username: "audit-owner", Password: "placeholder", Role: common.RoleAdminUser, Status: common.UserStatusEnabled, AccessToken: &token, AuthVersion: 1, AffCode: "audit-owner"}
 	require.NoError(t, db.Create(user).Error)
 	// The account keeps the legacy admin system role for AdminAuth, while its
 	// authorization baseline is the non-superuser ops role so revoked grants
@@ -221,7 +221,7 @@ func TestAccessTokenLifecycleAndLateRequests(t *testing.T) {
 	assert.Equal(t, model.LegacyAccessTokenRetireAt(), listed.Data.Legacy.RetireAt)
 
 	// A token id only resolves among the caller's own tokens.
-	other := &model.User{Username: "audit-other", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "audit-other"}
+	other := &model.User{Username: "audit-other", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "audit-other"}
 	require.NoError(t, model.DB.Create(other).Error)
 	otherRaw, otherToken := createScopedAccessToken(t, other.Id, 0, "profile:read")
 	otherProof := issueAccessTokenRevokeProof(t, identity, service.AccessTokenRevokeContext{TokenID: otherToken.Id})
@@ -434,7 +434,7 @@ func TestAccessTokenUpdateRenamesFreelyAndChangesGrantOnlyWithProof(t *testing.T
 	identity, browser := createAccessTokenTestSession(t, user.Id, "update-session")
 	raw, token := createScopedAccessToken(t, user.Id, 0, "profile:read")
 	tokenPath := fmt.Sprintf("/api/user/access_tokens/%d", token.Id)
-	other := &model.User{Username: "audit-other", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "audit-other"}
+	other := &model.User{Username: "audit-other", Password: "placeholder", Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "audit-other"}
 	require.NoError(t, model.DB.Create(other).Error)
 	_, otherToken := createScopedAccessToken(t, other.Id, 0, "profile:read")
 
@@ -711,7 +711,6 @@ func TestAuditRoleSnapshotSurvivesActorChanges(t *testing.T) {
 	router.POST("/change-role", middleware.UserAuth(), func(c *gin.Context) {
 		recordLoginAudit(user, c)
 		recordUserSecurityAudit(c, user.Id, "user.security_verify", nil)
-		recordSubscriptionResetUserLogs(c, &model.SubscriptionResetResult{ResetCount: 1, PlanId: 1, PlanTitle: "Plan", AffectedUserIds: []int{999}}, auditOperatorInfo(c))
 		require.NoError(t, model.DB.Model(user).Update("role", common.RoleAdminUser).Error)
 		c.Status(200)
 	})
@@ -726,7 +725,7 @@ func TestAuditRoleSnapshotSurvivesActorChanges(t *testing.T) {
 	require.NoError(t, model.DB.Unscoped().Delete(user).Error)
 	entries, total, err = model.GetAuditLogs(model.AuditLogFilter{}, 0, 20, common.RoleRootUser)
 	require.NoError(t, err)
-	assert.EqualValues(t, 4, total)
+	assert.EqualValues(t, 3, total)
 	for _, entry := range entries {
 		assert.Equal(t, common.RoleRootUser, entry.ActorRole)
 	}
@@ -745,13 +744,12 @@ func TestSecurityAndOperationEventsUseAuditTable(t *testing.T) {
 		recordUserSecurityAudit(c, user.Id, action, nil)
 	}
 	recordManageAudit(c, "option.update", map[string]any{"key": "safe"})
-	recordSubscriptionResetUserLogs(c, &model.SubscriptionResetResult{ResetCount: 1, PlanId: 1, PlanTitle: "Plan", AffectedUserIds: []int{user.Id}}, &model.AuditAdminInfo{AdminID: user.Id})
 	for _, typ := range []int{model.LogTypeTopup, model.LogTypeConsume, model.LogTypeRefund, model.LogTypeSystem} {
 		model.RecordLog(user.Id, typ, common.NewMessage("business entry"))
 	}
 	var audits []model.AuditLog
 	require.NoError(t, model.LOG_DB.Find(&audits).Error)
-	assert.Len(t, audits, 10)
+	assert.Len(t, audits, 9)
 	for _, entry := range audits {
 		assert.Equal(t, "correlated-request", entry.RequestId)
 		assert.Equal(t, user.Role, entry.ActorRole)
@@ -763,7 +761,7 @@ func TestSecurityAndOperationEventsUseAuditTable(t *testing.T) {
 	require.NoError(t, err)
 	var count int64
 	require.NoError(t, model.LOG_DB.Model(&model.AuditLog{}).Count(&count).Error)
-	assert.EqualValues(t, 10, count)
+	assert.EqualValues(t, 9, count)
 }
 
 // Released schemas copied from v1.0.0-rc.33; only the Go type names differ.
@@ -1085,7 +1083,9 @@ func TestAuditDatabaseMatrix(t *testing.T) {
 						require.NoError(t, model.InitLogDB())
 					}
 					if !upgrade {
-						require.NoError(t, db.Create(&model.User{Username: "fresh-owner", Password: "placeholder", AffCode: "fresh-aff"}).Error)
+						// Pin the owner id so the rest of the matrix keeps addressing
+						// the legacy user 1 that the upgrade path recreates.
+						require.NoError(t, db.Create(&model.User{Id: 1, Username: "fresh-owner", Password: "placeholder", AffCode: "fresh-aff"}).Error)
 					}
 					status, err := model.GetUserAccessTokenStatus(1)
 					require.NoError(t, err)

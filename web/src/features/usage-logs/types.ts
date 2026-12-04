@@ -51,7 +51,6 @@ export interface CommonFilters {
 export interface CommonLogFilters extends CommonFilters {
   model?: string
   token?: string
-  group?: string
   username?: string
   requestId?: string
   upstreamRequestId?: string
@@ -196,8 +195,6 @@ export interface LogOtherData {
   model_ratio?: number
   completion_ratio?: number
   model_price?: number
-  group_ratio?: number
-  user_group_ratio?: number
   cache_ratio?: number
   cache_creation_ratio?: number
   cache_creation_ratio_5m?: number
@@ -247,7 +244,6 @@ export interface LogOtherData {
   is_system_prompt_overwritten?: boolean
   po?: string[]
   billing_source?: string
-  group?: string
   stream_status?: {
     status?: string
     end_reason?: string
@@ -269,15 +265,6 @@ export interface LogOtherData {
   result_discarded?: boolean
   task_id?: string
   reason?: string
-  // Subscription billing fields
-  subscription_plan_id?: string
-  subscription_plan_title?: string
-  subscription_id?: string
-  subscription_pre_consumed?: number
-  subscription_post_delta?: number
-  subscription_consumed?: number
-  subscription_remain?: number
-  subscription_total?: number
 }
 
 /**
@@ -329,7 +316,6 @@ export interface TaskLog {
   task_id: string
   action: string // MUSIC, LYRICS, GENERATE, TEXT_GENERATE, etc.
   channel_id: number
-  group: string
   quota: number
   submit_time: number // seconds
   start_time?: number // seconds
@@ -436,7 +422,6 @@ export interface GetLogsParams {
   start_timestamp?: number
   end_timestamp?: number
   channel?: number
-  group?: string
   request_id?: string
   upstream_request_id?: string
 }
@@ -460,7 +445,6 @@ export interface GetLogStatsParams {
   start_timestamp?: number
   end_timestamp?: number
   channel?: number
-  group?: string
   request_id?: string
   upstream_request_id?: string
 }
@@ -524,7 +508,6 @@ export interface UserInfo {
   quota: number
   used_quota: number
   request_count: number
-  group?: string
   aff_code?: string
   aff_count?: number
   aff_quota?: number

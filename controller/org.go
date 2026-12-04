@@ -137,16 +137,17 @@ func UpdateDepartment(c *gin.Context) {
 		common.ApiErrorMsg(c, "invalid department")
 		return
 	}
-	result := model.DB.Model(&model.Department{}).Where("id = ?", req.Id).
-		Updates(map[string]any{"name": req.Name, "description": req.Description})
-	if result.Error != nil {
-		common.ApiError(c, result.Error)
+	if err := model.UpdateDepartment(req.Id, req.Name, req.Description); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			common.ApiErrorMsg(c, "department not found")
+			return
+		}
+		common.ApiError(c, err)
 		return
 	}
-	if result.RowsAffected == 0 {
-		common.ApiErrorMsg(c, "department not found")
-		return
-	}
+	recordManageAudit(c, manageAuditActionOrganization, map[string]any{
+		"department_id": req.Id,
+	})
 	common.ApiSuccess(c, nil)
 }
 
@@ -165,21 +166,17 @@ func DeleteDepartment(c *gin.Context) {
 		common.ApiErrorMsg(c, "remove the teams of this department first")
 		return
 	}
-	var projectCount int64
-	if err := model.DB.Model(&model.Project{}).Where("department_id = ?", id).Count(&projectCount).Error; err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	if projectCount > 0 {
-		common.ApiErrorMsg(c, "close the projects of this department first")
-		return
-	}
 	model.DB.Model(&model.User{}).Where("department_id = ?", id).
 		Updates(map[string]any{"department_id": 0, "team_id": 0})
 	if err := model.DB.Delete(&model.Department{}, id).Error; err != nil {
 		common.ApiError(c, err)
 		return
 	}
+	if err := model.DeleteChannelDepartmentsByDepartmentId(id); err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	model.InitChannelCache()
 	if err := authz.RefreshRoleState(); err != nil {
 		common.ApiError(c, err)
 		return
@@ -188,8 +185,8 @@ func DeleteDepartment(c *gin.Context) {
 }
 
 // SetDepartmentStatus stops or resumes a department. Stopping bumps the policy
-// version of the department, its teams, and its projects, so keys issued before
-// the change are re-evaluated on their next request.
+// version of the department and its teams, so keys issued before the change are
+// re-evaluated on their next request.
 func SetDepartmentStatus(c *gin.Context) {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil || id <= 0 {
@@ -267,7 +264,7 @@ func SetTeamStatus(c *gin.Context) {
 		if req.Status == model.OrgStatusEnabled {
 			return nil
 		}
-		return model.BumpOrgPolicyVersion(tx, 0, id, 0)
+		return model.BumpOrgPolicyVersion(tx, 0, id)
 	})
 	if err != nil {
 		common.ApiError(c, err)
@@ -334,10 +331,10 @@ func UpdateTeam(c *gin.Context) {
 		}
 		if current.DepartmentId != req.DepartmentId {
 			// Moving a team changes which department policy the team obeys.
-			if err := model.BumpOrgPolicyVersion(tx, current.DepartmentId, req.Id, 0); err != nil {
+			if err := model.BumpOrgPolicyVersion(tx, current.DepartmentId, req.Id); err != nil {
 				return err
 			}
-			return model.BumpOrgPolicyVersion(tx, req.DepartmentId, 0, 0)
+			return model.BumpOrgPolicyVersion(tx, req.DepartmentId, 0)
 		}
 		return nil
 	})
@@ -377,9 +374,8 @@ func DeleteTeam(c *gin.Context) {
 	common.ApiSuccess(c, nil)
 }
 
-// SetUserOrganization assigns a user to a department and team and sets the
-// organizational level used to derive their authorization role. Billing no
-// longer depends on the organization, so the user's group is left untouched.
+// SetUserOrganization assigns a user to a department and team, and sets the
+// organizational level used to derive their authorization role.
 func SetUserOrganization(c *gin.Context) {
 	userID, err := strconv.Atoi(c.Param("id"))
 	if err != nil || userID <= 0 {
@@ -444,8 +440,8 @@ func SetUserOrganization(c *gin.Context) {
 			return
 		}
 	}
+	var department model.Department
 	if req.DepartmentId > 0 {
-		var department model.Department
 		if err := model.DB.First(&department, req.DepartmentId).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			common.ApiErrorMsg(c, "department not found")
 			return
@@ -482,12 +478,16 @@ func SetUserOrganization(c *gin.Context) {
 			return nil
 		}
 		// Moving a member changes the organization policy behind their keys.
-		if err := model.BumpOrgPolicyVersion(tx, current.DepartmentId, current.TeamId, 0); err != nil {
+		if err := model.BumpOrgPolicyVersion(tx, current.DepartmentId, current.TeamId); err != nil {
 			return err
 		}
-		return model.BumpOrgPolicyVersion(tx, req.DepartmentId, req.TeamId, 0)
+		return model.BumpOrgPolicyVersion(tx, req.DepartmentId, req.TeamId)
 	})
 	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if err := model.InvalidateUserCache(userID); err != nil {
 		common.ApiError(c, err)
 		return
 	}

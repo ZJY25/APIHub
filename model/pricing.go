@@ -235,7 +235,7 @@ func updatePricing() {
 			groups = types.NewSet[string]()
 			modelGroupsMap[ability.Model] = groups
 		}
-		groups.Add(ability.Group)
+		groups.Add("all")
 	}
 
 	//这里使用切片而不是Set，因为一个模型可能支持多个端点类型，并且第一个端点是优先使用端点

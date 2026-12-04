@@ -4,15 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/mail"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
-	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/console_setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
@@ -267,12 +268,6 @@ func UpdateOption(c *gin.Context) {
 			common.ApiErrorT(c, "The Classic frontend has been removed. The theme can only be set to default")
 			return
 		}
-	case "GroupRatio":
-		err = ratio_setting.CheckGroupRatio(option.Value.(string))
-		if err != nil {
-			common.ApiError(c, err)
-			return
-		}
 	case "gemini.safety_settings":
 		err = model_setting.ValidateGeminiSafetySettings(option.Value.(string))
 		if err != nil {
@@ -313,12 +308,6 @@ func UpdateOption(c *gin.Context) {
 		err = ratio_setting.UpdateCreateCacheRatioByJSONString(option.Value.(string))
 		if err != nil {
 			common.ApiErrorT(c, "Failed to set the cache creation ratio: {{error}}", map[string]any{"error": err.Error()})
-			return
-		}
-	case "ModelRequestRateLimitGroup":
-		err = setting.CheckModelRequestRateLimitGroup(option.Value.(string))
-		if err != nil {
-			common.ApiError(c, err)
 			return
 		}
 	case "AutomaticDisableStatusCodes":
@@ -433,4 +422,67 @@ func UpdateOption(c *gin.Context) {
 		"success": true,
 		"message": "",
 	})
+}
+
+type sendTestEmailRequest struct {
+	Email string `json:"email"`
+	// Type selects the preview: empty or "test" sends the generic test mail,
+	// "quota_alert" and "channel_alert" render the alert samples.
+	Type string `json:"type"`
+}
+
+// SendTestEmail delivers a short message through the saved email provider so an
+// administrator can verify delivery. It deliberately ignores unsaved form
+// values: the sender must save the configuration first, which also keeps the
+// stored credential from travelling back through the request.
+func SendTestEmail(c *gin.Context) {
+	var request sendTestEmailRequest
+	if err := c.ShouldBindJSON(&request); err != nil {
+		common.ApiErrorT(c, "Enter a recipient email address")
+		return
+	}
+	recipient := strings.TrimSpace(request.Email)
+	if recipient == "" {
+		common.ApiErrorT(c, "Enter a recipient email address")
+		return
+	}
+	address, err := mail.ParseAddress(recipient)
+	if err != nil {
+		common.ApiErrorT(c, "Enter a valid recipient email address")
+		return
+	}
+
+	subject, content := buildTestEmailContent(request.Type)
+	if err := common.SendEmail(subject, address.Address, content); err != nil {
+		common.ApiErrorT(c, "Failed to send test email: {{error}}", map[string]any{"error": err.Error()})
+		return
+	}
+	common.ApiSuccessT(c, "Test email sent successfully", nil)
+}
+
+// buildTestEmailContent renders the requested sample using fake values so a
+// preview never reads real user or channel data.
+func buildTestEmailContent(previewType string) (string, string) {
+	lang := common.DefaultLanguage
+	switch previewType {
+	case "quota_alert":
+		subject := i18n.Translate(lang, i18n.MsgNotifyQuotaLowTitle)
+		content := i18n.Translate(lang, i18n.MsgNotifyQuotaLowEmail, map[string]any{
+			"Prompt": subject,
+			"Quota":  "¥50.00",
+			"Link":   service.PaymentReturnURL("/wallet"),
+		})
+		return subject, content
+	case "channel_alert":
+		sample := model.Channel{
+			Id:                 1,
+			Name:               "Sample Channel",
+			Balance:            5,
+			BalanceUpdatedTime: common.GetTimestamp(),
+		}
+		return renderChannelBalanceAlert(lang, []channelBalanceAlertRow{{channel: &sample}}, common.ChannelBalanceAlertThreshold)
+	default:
+		return i18n.Translate(lang, i18n.MsgNotifyTestEmailSubject),
+			i18n.Translate(lang, i18n.MsgNotifyTestEmailContent)
+	}
 }

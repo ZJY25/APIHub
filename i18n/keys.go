@@ -15,8 +15,6 @@ const (
 
 	MsgAuthClientIPUnresolved     = "auth.client_ip_unresolved"
 	MsgAuthTokenIPNotAllowed      = "auth.token_ip_not_allowed"
-	MsgAuthTokenGroupForbidden    = "auth.token_group_forbidden"
-	MsgAuthTokenGroupDeprecated   = "auth.token_group_deprecated"
 	MsgAuthChannelSelectForbidden = "auth.channel_select_forbidden"
 
 	MsgRateLimitReached      = "rate_limit.reached"
@@ -28,8 +26,6 @@ const (
 	MsgDistributorTokenNoModelAccess           = "distributor.token_no_model_access"
 	MsgDistributorTokenModelForbidden          = "distributor.token_model_forbidden"
 	MsgDistributorModelNameRequired            = "distributor.model_name_required"
-	MsgDistributorInvalidPlayground            = "distributor.invalid_playground_request"
-	MsgDistributorGroupAccessDenied            = "distributor.group_access_denied"
 	MsgDistributorGetChannelFailed             = "distributor.get_channel_failed"
 	MsgDistributorNoAvailableChannel           = "distributor.no_available_channel"
 	MsgDistributorNoAvailableChannelTaskPlugin = "distributor.no_available_channel_task_plugin"
@@ -37,9 +33,9 @@ const (
 
 	MsgQuotaUserInsufficient             = "quota.user_insufficient"
 	MsgQuotaPreConsumeInsufficient       = "quota.pre_consume_insufficient"
-	MsgQuotaSubscriptionInsufficient     = "quota.subscription_insufficient"
 	MsgRelayModelPriceNotConfigured      = "relay.model_price_not_configured"
 	MsgRelayModelPriceNotConfiguredAdmin = "relay.model_price_not_configured_admin"
+	MsgRelayUpstreamPriceNotSynced       = "relay.upstream_price_not_synced"
 	MsgRelayTaskUsagePriceUnsupported    = "relay.task_usage_price_unsupported"
 	MsgRelaySharedTaskPriceNeedsOverride = "relay.shared_task_price_needs_override"
 	MsgRelayTaskChannelDisabled          = "relay.task_channel_disabled"
@@ -49,9 +45,10 @@ const (
 	MsgRelayRetryNoAvailableChannel      = "relay.retry_no_available_channel"
 	MsgRelayAccessTokenUnsupported       = "relay.access_token_unsupported"
 	MsgOrgUnitDisabled                   = "org.unit_disabled"
-	MsgOrgProjectClosed                  = "org.project_closed"
-	MsgOrgProjectMembershipRequired      = "org.project_membership_required"
 	MsgOrgModelNotAllowed                = "org.model_not_allowed"
+	MsgOrgQuotaTeamInsufficient          = "org.quota_team_insufficient"
+	MsgOrgQuotaDepartmentInsufficient    = "org.quota_department_insufficient"
+	MsgOrgQuotaUnconfigured              = "org.quota_unconfigured"
 )
 
 // Emails and the name of the token created at registration, in the
@@ -92,11 +89,16 @@ const (
 
 // Low-quota notices, in the recipient's saved language
 const (
-	MsgNotifyQuotaLowTitle             = "notify.quota_low_title"
-	MsgNotifySubscriptionQuotaLowTitle = "notify.subscription_quota_low_title"
-	MsgNotifyQuotaLowBark              = "notify.quota_low_bark"
-	MsgNotifyQuotaLowGotify            = "notify.quota_low_gotify"
-	MsgNotifyQuotaLowEmail             = "notify.quota_low_email"
+	MsgNotifyQuotaLowTitle  = "notify.quota_low_title"
+	MsgNotifyQuotaLowBark   = "notify.quota_low_bark"
+	MsgNotifyQuotaLowGotify = "notify.quota_low_gotify"
+	MsgNotifyQuotaLowEmail  = "notify.quota_low_email"
+)
+
+// Test email an administrator sends from the email settings to verify delivery
+const (
+	MsgNotifyTestEmailSubject = "notify.test_email_subject"
+	MsgNotifyTestEmailContent = "notify.test_email_content"
 )
 
 // Channel notices sent to administrators who receive them and to model update
@@ -109,6 +111,11 @@ const (
 	MsgChannelTestCompletedSubject  = "channel.test_completed_subject"
 	MsgChannelTestCompletedContent  = "channel.test_completed_content"
 	MsgChannelResponseTimeExceeded  = "channel.response_time_exceeded"
+
+	MsgChannelBalanceAlertSubject = "channel.balance_alert_subject"
+	MsgChannelBalanceAlertHeader  = "channel.balance_alert_header"
+	MsgChannelBalanceAlertRow     = "channel.balance_alert_row"
+	MsgChannelBalanceAlertFooter  = "channel.balance_alert_footer"
 
 	MsgChannelUpstreamUpdateNotifySubject   = "channel.upstream_update_notify_subject"
 	MsgChannelUpstreamUpdateSummary         = "channel.upstream_update_summary"

@@ -45,12 +45,7 @@ var userIDRemapTargets = []userIDRemapTarget{
 	{&PasskeyCredential{}, []string{"user_id"}},
 	{&AuthFlow{}, []string{"user_id"}},
 	{&ExternalIdentityClaim{}, []string{"user_id"}},
-	{&ProjectMember{}, []string{"user_id"}},
 	{&QuotaAllocation{}, []string{"user_id", "operator_id"}},
-	{&Project{}, []string{"owner_user_id"}},
-	{&SubscriptionOrder{}, []string{"user_id"}},
-	{&UserSubscription{}, []string{"user_id"}},
-	{&SubscriptionPreConsumeRecord{}, []string{"user_id"}},
 }
 
 // MigrateUserIDsToSnowflake rewrites every existing user id to a snowflake id

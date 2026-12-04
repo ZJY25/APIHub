@@ -20,22 +20,31 @@ import { useTranslation } from 'react-i18next'
 
 import { StaticDataTable } from '@/components/data-table'
 import { EmptyState } from '@/components/empty-state'
-import { GroupBadge } from '@/components/group-badge'
 import { StatusBadge } from '@/components/status-badge'
 
 import type { Model } from '../types'
-import { ModelSquareStatus } from './model-square-status'
+import { getModelChannelState } from '../lib/model-utils'
 
 export function ModelConnections(props: { model: Model }) {
   const { t } = useTranslation()
+  const channelState = getModelChannelState(props.model)
   return (
     <div className='min-h-0 flex-1 space-y-6 overflow-auto p-4'>
       <p className='text-muted-foreground text-sm'>
         {t(
-          'Channel availability and group access are derived from enabled channels. Importing metadata does not create a callable channel.'
+          'Channel availability is derived from enabled channels. Importing metadata does not create a callable channel.'
         )}
       </p>
-      <ModelSquareStatus model={props.model} detail />
+      <div className='space-y-1'>
+        <p className='text-sm font-medium'>
+          {t(channelState.label, {
+            count: props.model.bound_channels?.length ?? 0,
+          })}
+        </p>
+        <p className='text-muted-foreground text-sm'>
+          {t(channelState.description)}
+        </p>
+      </div>
       <section className='space-y-3'>
         <h3 className='font-medium'>{t('Bound Channels')}</h3>
         {props.model.bound_channels?.length ? (
@@ -57,19 +66,6 @@ export function ModelConnections(props: { model: Model }) {
         ) : (
           <EmptyState title={t('No available channels')} />
         )}
-      </section>
-      <section className='space-y-3'>
-        <h3 className='font-medium'>{t('Enable Groups')}</h3>
-        <div className='flex flex-wrap gap-2'>
-          {props.model.enable_groups?.map((group) => (
-            <GroupBadge key={group} group={group} />
-          ))}
-          {!props.model.enable_groups?.length && (
-            <span className='text-muted-foreground text-sm'>
-              {t('No enabled groups')}
-            </span>
-          )}
-        </div>
       </section>
       <section className='space-y-3'>
         <h3 className='font-medium'>{t('Supported endpoints')}</h3>

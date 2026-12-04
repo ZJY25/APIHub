@@ -44,7 +44,6 @@ function makeLog(other: LogOtherData): UsageLog {
     channel: 1,
     channel_name: 'channel',
     token_id: 1,
-    group: 'default',
     ip: '',
     other: JSON.stringify(other),
     request_id: 'req-1',

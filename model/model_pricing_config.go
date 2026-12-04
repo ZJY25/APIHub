@@ -54,9 +54,10 @@ type ModelPricingPluginVariant struct {
 }
 
 type ModelPricingSnapshot struct {
-	Entries      []ModelPricingEntry `json:"entries"`
-	Options      map[string]string   `json:"options"`
-	EmptyVersion string              `json:"empty_version"`
+	Entries             []ModelPricingEntry `json:"entries"`
+	Options             map[string]string   `json:"options"`
+	EmptyVersion        string              `json:"empty_version"`
+	UpstreamPassthrough bool                `json:"upstream_passthrough"`
 }
 
 var ErrModelPricingConflict = errors.New("model pricing changed; reload before saving")
@@ -263,7 +264,7 @@ func GetModelPricingSnapshot(names []string) (*ModelPricingSnapshot, error) {
 		}
 	}
 	sort.Strings(names)
-	result := &ModelPricingSnapshot{Entries: make([]ModelPricingEntry, 0, len(names)), Options: make(map[string]string), EmptyVersion: ModelPricingVersion(PricingValues{})}
+	result := &ModelPricingSnapshot{Entries: make([]ModelPricingEntry, 0, len(names)), Options: make(map[string]string), EmptyVersion: ModelPricingVersion(PricingValues{}), UpstreamPassthrough: billing_setting.IsUpstreamPassthroughEnabled()}
 	generation := jsplugin.DefaultRegistry.Generation()
 	for _, name := range names {
 		configured := modelPricingValues(values, name)
@@ -473,6 +474,17 @@ func ValidateModelPricing(name string, values PricingValues) error {
 // Writes pass the locked database snapshot here, so allowing an unchanged stale
 // override cannot bypass validation through an out-of-date process-local cache.
 func validateModelPricing(name string, values, previous PricingValues) error {
+	if billing_setting.IsUpstreamPassthroughEnabled() {
+		// Passthrough mode has exactly one price source: an explicitly synced
+		// upstream expression. Reject legacy ratios and empty expressions so a
+		// manual edit cannot silently reintroduce local pricing.
+		if mode, _ := values["billing_setting.billing_mode"].(string); mode != billing_setting.BillingModeTieredExpr {
+			return errors.New("upstream passthrough requires a synced billing expression")
+		}
+		if expression, _ := values["billing_setting.billing_expr"].(string); strings.TrimSpace(expression) == "" {
+			return errors.New("upstream passthrough requires a synced billing expression")
+		}
+	}
 	if strings.TrimSpace(name) == "" {
 		return errors.New("model name is required")
 	}

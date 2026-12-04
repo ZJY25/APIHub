@@ -62,7 +62,6 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/sessions":                       accessTokenSessionRule,
 	"DELETE /api/user/sessions/:sid":               accessTokenSessionRule,
 	"POST /api/user/sessions/revoke-others":        accessTokenSessionRule,
-	"GET /api/user/self/groups":                    accessTokenScopeRule("profile:read"),
 	"GET /api/user/self":                           accessTokenScopeRule("profile:read"),
 	"GET /api/user/models":                         accessTokenScopeRule("profile:read"),
 	"PUT /api/user/self":                           accessTokenScopeRule("profile:write"),
@@ -109,27 +108,6 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// The remaining user routes declare their own permission scope when registered.
 	"GET /api/user/topup":           accessTokenScopeRule("billing:read"),
 	"POST /api/user/topup/complete": accessTokenScopeRule("billing:write"),
-
-	// router/api-router.go: /api/subscription
-	"GET /api/subscription/plans":                                    accessTokenScopeRule("wallet:read"),
-	"GET /api/subscription/self":                                     accessTokenScopeRule("wallet:read"),
-	"PUT /api/subscription/self/preference":                          accessTokenScopeRule("wallet:write"),
-	"POST /api/subscription/balance/pay":                             accessTokenScopeRule("wallet:write"),
-	"POST /api/subscription/epay/pay":                                accessTokenScopeRule("wallet:write"),
-	"POST /api/subscription/stripe/pay":                              accessTokenScopeRule("wallet:write"),
-	"POST /api/subscription/creem/pay":                               accessTokenScopeRule("wallet:write"),
-	"POST /api/subscription/waffo-pancake/pay":                       accessTokenScopeRule("wallet:write"),
-	"GET /api/subscription/admin/plans":                              accessTokenScopeRule("billing:read"),
-	"POST /api/subscription/admin/plans":                             accessTokenScopeRule("billing:write"),
-	"PUT /api/subscription/admin/plans/:id":                          accessTokenScopeRule("billing:write"),
-	"PATCH /api/subscription/admin/plans/:id":                        accessTokenScopeRule("billing:write"),
-	"POST /api/subscription/admin/bind":                              accessTokenScopeRule("billing:write"),
-	"POST /api/subscription/admin/plans/:id/subscriptions/reset":     accessTokenScopeRule("billing:write"),
-	"GET /api/subscription/admin/users/:id/subscriptions":            accessTokenScopeRule("billing:read"),
-	"POST /api/subscription/admin/users/:id/subscriptions":           accessTokenScopeRule("billing:write"),
-	"POST /api/subscription/admin/users/:id/subscriptions/reset":     accessTokenScopeRule("billing:write"),
-	"POST /api/subscription/admin/user_subscriptions/:id/invalidate": accessTokenScopeRule("billing:write"),
-	"DELETE /api/subscription/admin/user_subscriptions/:id":          accessTokenScopeRule("billing:write"),
 
 	// router/api-router.go: /api/option — routes declare option scopes; the
 	// payment compliance confirmation stays session-only under RootAuth.
@@ -186,7 +164,6 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	// router/api-router.go: /api/token
 	"GET /api/token/":            accessTokenScopeRule("api_key:read"),
 	"GET /api/token/search":      accessTokenScopeRule("api_key:read"),
-	"GET /api/token/auto-groups": accessTokenScopeRule("api_key:read"),
 	"GET /api/token/:id":         accessTokenScopeRule("api_key:read"),
 	"POST /api/token/:id/key":    accessTokenScopeRule("api_key:reveal"),
 	"POST /api/token/":           accessTokenScopeRule("api_key:write"),
@@ -217,8 +194,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/data/flow":       accessTokenScopeRule("log:read"),
 	"GET /api/data/flow/self":  accessTokenScopeRule("usage:read"),
 
-	// router/api-router.go: /api/group, /api/prefill_group
-	"GET /api/group/":               accessTokenScopeRule("group:read"),
+	// router/api-router.go: /api/prefill_group
 	"GET /api/prefill_group/":       accessTokenScopeRule("group:read"),
 	"POST /api/prefill_group/":      accessTokenScopeRule("group:write"),
 	"PUT /api/prefill_group/":       accessTokenScopeRule("group:write"),

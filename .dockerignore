@@ -1,13 +1,70 @@
-.github
+# ---- Version control / CI metadata ----
 .git
-*.md
-.vscode
 .gitignore
-Makefile
+.github
+
+# ---- Docs and deployment helpers not needed to build the image ----
 docs
-.eslintcache
+dockers
+Makefile
+*.md
+!THIRD-PARTY-LICENSES.md
+
+# ---- Docker/build descriptors ----
+Dockerfile
+Dockerfile.dev
+docker-compose.yml
+docker-compose.dev.yml
+docker-compose.deploy.yml
+.dockerignore
+
+# ---- Editor and local agent tool state ----
+.vscode
+.idea
+.zed
+.history
+.trae
+.workbuddy
+.archify
+.codegraph
+.vibe
+.plans
+.claude
+.cursor
+
+# ---- Local test scratch output ----
+.tmp-npm-cache
+.local-tests
+.screenshots
+**/.test
+**/*.test
+**/*.out
+**/coverage
+FULL-TEST-REPORT.md
+SECURITY-TEST-REPORT.md
+
+# ---- Go / Node caches and workspaces ----
 .gocache
+.gocache-temp
+.gomodcache
+.gopath
+.eslintcache
+go.work
+go.work.sum
+
+# ---- Frontend deps and build output (the image builds web/dist itself) ----
 /web/node_modules
 /web/dist
-!THIRD-PARTY-LICENSES.md
+/web/.tanstack
+
+# ---- Local runtime state and secrets ----
+data
+logs
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+tiktoken_cache
+__debug_bin*
 .env
+.env.docker

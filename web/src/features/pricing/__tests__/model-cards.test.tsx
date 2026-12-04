@@ -47,8 +47,6 @@ function pricingModel(overrides: Partial<PricingModel> = {}): PricingModel {
     quota_type: 0,
     model_ratio: 1,
     completion_ratio: 3,
-    enable_groups: ['default', 'premium'],
-    group_ratio: { default: 1, premium: 3 },
     ...overrides,
   }
 }
@@ -255,8 +253,7 @@ describe('model cards', () => {
     expect(within(idle).getByText('—t/s')).toBeVisible()
   })
 
-  it('keeps group, endpoint and tag overflow counts with their own metadata', () => {
-    const groups = ['default-with-a-long-group-name', 'premium', 'internal']
+  it('keeps endpoint and tag overflow counts with their own metadata', () => {
     const endpoints = ['openai-response', 'openai', 'claude', 'gemini', 'jina']
     const tags = [
       'video-generation',
@@ -269,7 +266,6 @@ describe('model cards', () => {
     render(
       <ModelCard
         model={pricingModel({
-          enable_groups: groups,
           supported_endpoint_types: endpoints,
           tags: tags.join(','),
         })}
@@ -277,17 +273,11 @@ describe('model cards', () => {
       />
     )
 
-    const groupField = screen.getByText('Groups').parentElement
     const endpointField = screen.getByText('Endpoints').parentElement
-    if (!groupField || !endpointField) {
-      throw new Error('Expected labeled group and endpoint fields')
+    if (!endpointField) {
+      throw new Error('Expected labeled endpoint field')
     }
     const tagField = screen.getByRole('group', { name: 'Tags' })
-    expect(within(groupField).getByText(groups[0])).toBeVisible()
-    expect(within(groupField).getByText('+2')).toHaveAttribute(
-      'title',
-      groups.slice(1).join(', ')
-    )
     expect(
       within(endpointField).getByText('openai-response, openai')
     ).toHaveAttribute('title', endpoints.join(', '))
@@ -303,13 +293,8 @@ describe('model cards', () => {
     ).toBeVisible()
   })
 
-  it('omits metadata fields when the model has no groups, endpoints or tags', () => {
-    render(
-      <ModelCard
-        model={pricingModel({ enable_groups: [] })}
-        onClick={vi.fn()}
-      />
-    )
+  it('omits metadata fields when the model has no endpoints or tags', () => {
+    render(<ModelCard model={pricingModel()} onClick={vi.fn()} />)
     expect(screen.queryByText('Groups')).not.toBeInTheDocument()
     expect(screen.queryByText('Endpoints')).not.toBeInTheDocument()
     expect(
@@ -341,50 +326,48 @@ describe('model cards', () => {
     }
   )
 
-  it('keeps group and recharge pricing correct when changing the token unit, including a free cache price', () => {
+  it('keeps token-unit and recharge pricing correct, including a free cache price', () => {
     const props = {
       model: pricingModel({ cache_ratio: 0 }),
       onClick: vi.fn(),
-      selectedGroup: 'premium',
       showRechargePrice: true,
       priceRate: 3,
       usdExchangeRate: 6,
     }
     const { rerender } = render(<ModelCard {...props} tokenUnit='M' />)
     expect(screen.getByText('Input').parentElement).toHaveTextContent(
-      /\$3\s*\/\s*1M/
+      /\$1\s*\/\s*1M/
     )
     expect(screen.getByText('Output').parentElement).toHaveTextContent(
-      /\$9\s*\/\s*1M/
+      /\$3\s*\/\s*1M/
     )
     expect(screen.getByText('Cached').parentElement).toHaveTextContent(
       /\$0\s*\/\s*1M/
     )
     rerender(<ModelCard {...props} tokenUnit='K' />)
     expect(screen.getByText('Input').parentElement).toHaveTextContent(
-      /\$0.003\s*\/\s*1K/
+      /\$0.001\s*\/\s*1K/
     )
     expect(screen.getByText('Output').parentElement).toHaveTextContent(
-      /\$0.009\s*\/\s*1K/
+      /\$0.003\s*\/\s*1K/
     )
     expect(screen.getByText('Cached').parentElement).toHaveTextContent(
       /\$0\s*\/\s*1K/
     )
   })
 
-  it('shows a per-request price with the selected group and recharge multiplier without a token unit', () => {
+  it('shows a per-request price with the recharge multiplier without a token unit', () => {
     render(
       <ModelCard
         model={pricingModel({ quota_type: 1, model_price: 0.4 })}
         onClick={vi.fn()}
-        selectedGroup='premium'
         showRechargePrice
         priceRate={3}
         usdExchangeRate={6}
         tokenUnit='K'
       />
     )
-    expect(screen.getByText(/\$0.6/)).toHaveTextContent(/\$0.6\s*\/\s*request/)
+    expect(screen.getByText(/\$0.2/)).toHaveTextContent(/\$0.2\s*\/\s*request/)
     expect(screen.queryByText(/1K|1M/)).not.toBeInTheDocument()
     expect(screen.getAllByText('Per Request')).toHaveLength(1)
     expect(screen.queryByText('Per-request')).not.toBeInTheDocument()
@@ -399,17 +382,16 @@ describe('model cards', () => {
         })}
         onClick={vi.fn()}
         tokenUnit='K'
-        selectedGroup='premium'
         showRechargePrice
         priceRate={3}
         usdExchangeRate={6}
       />
     )
     expect(screen.getByText('Input').parentElement).toHaveTextContent(
-      /\$0.0045\s*\/\s*1K/
+      /\$0.0015\s*\/\s*1K/
     )
     expect(screen.getByText('Output').parentElement).toHaveTextContent(
-      /\$0.0225\s*\/\s*1K/
+      /\$0.0075\s*\/\s*1K/
     )
   })
 
@@ -422,7 +404,6 @@ describe('model cards', () => {
         })}
         onClick={vi.fn()}
         tokenUnit='M'
-        selectedGroup='default'
       />
     )
     expect(screen.getByText('Input').parentElement).toHaveTextContent(
@@ -452,7 +433,6 @@ describe('model cards', () => {
         })}
         onClick={vi.fn()}
         tokenUnit='M'
-        selectedGroup='default'
       />
     )
     expect(screen.getAllByText('Cache Read')).toHaveLength(1)
@@ -467,7 +447,6 @@ describe('model cards', () => {
         })}
         onClick={vi.fn()}
         tokenUnit='M'
-        selectedGroup='default'
       />
     )
     expect(screen.getByText('Cache Read').parentElement).toHaveTextContent(

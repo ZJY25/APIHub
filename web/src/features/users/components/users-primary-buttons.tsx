@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { FolderKanban, Network, Plus } from 'lucide-react'
+import { Plus, RotateCcw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -24,42 +24,49 @@ import { Button } from '@/components/ui/button'
 import { hasPermission } from '@/lib/admin-permissions'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { OrganizationManageDialog } from './dialogs/organization-manage-dialog'
-import { ProjectsDialog } from './dialogs/projects-dialog'
+import { UsageResetSettingsDialog } from './dialogs/usage-reset-settings-dialog'
 import { useUsers } from './users-provider'
 
 export function UsersPrimaryButtons() {
-  const { t } = useTranslation()
-  const user = useAuthStore((state) => state.auth.user)
-  const canWriteOrganization = hasPermission(user, 'org', 'write')
-  const [organizationOpen, setOrganizationOpen] = useState(false)
-  const [projectsOpen, setProjectsOpen] = useState(false)
-
   return (
     <div className='flex gap-2'>
-      <Button
-        size='sm'
-        variant='outline'
-        onClick={() => setOrganizationOpen(true)}
-      >
-        <Network className='h-4 w-4' />
-        {t('Organization Structure')}
-      </Button>
-      <Button size='sm' variant='outline' onClick={() => setProjectsOpen(true)}>
-        <FolderKanban className='h-4 w-4' />
-        {t('Projects')}
-      </Button>
+      <UsageResetButton />
       <AddUserButton />
-      <OrganizationManageDialog
-        open={organizationOpen}
-        onOpenChange={setOrganizationOpen}
-      />
-      <ProjectsDialog
-        open={projectsOpen}
-        onOpenChange={setProjectsOpen}
-        canWrite={canWriteOrganization}
-      />
     </div>
+  )
+}
+
+function UsageResetButton() {
+  const { t } = useTranslation()
+  const user = useAuthStore((state) => state.auth.user)
+  const { triggerRefresh } = useUsers()
+  const [open, setOpen] = useState(false)
+
+  const canManage =
+    hasPermission(user, 'user', 'manage') ||
+    hasPermission(user, 'user', 'write')
+  // The dialog reads and writes global options, so option permissions are
+  // required in addition to user management.
+  const canConfigure =
+    hasPermission(user, 'option', 'read') &&
+    hasPermission(user, 'option', 'write')
+
+  if (!canManage || !canConfigure) {
+    return null
+  }
+
+  return (
+    <>
+      <Button variant='outline' size='sm' onClick={() => setOpen(true)}>
+        <RotateCcw className='h-4 w-4' />
+        {t('Usage Reset')}
+      </Button>
+      <UsageResetSettingsDialog
+        open={open}
+        onOpenChange={setOpen}
+        onResetAllSuccess={triggerRefresh}
+      />
+    </>
   )
 }
 

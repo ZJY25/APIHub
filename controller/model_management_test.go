@@ -64,7 +64,7 @@ func modelManagementDB(t *testing.T, kind, dsn string) *gorm.DB {
 	require.NoError(t, model.InitDB())
 	database = model.DB
 	model.LOG_DB = database
-	require.NoError(t, database.AutoMigrate(&model.Model{}, &model.Vendor{}, &model.Channel{}, &model.Ability{}, &model.Option{}, &model.User{}, &model.AuditLog{}))
+	require.NoError(t, database.AutoMigrate(&model.Model{}, &model.Vendor{}, &model.Channel{}, &model.ChannelDepartment{}, &model.Ability{}, &model.Option{}, &model.User{}, &model.AuditLog{}))
 	for _, value := range restoreRatios {
 		require.NoError(t, value.restore("{}"))
 	}
@@ -471,7 +471,7 @@ func TestModelPricingConversionDatabaseMatrix(t *testing.T) {
 					}
 				})
 			}
-			sora := &model.Channel{Name: "Opaque video route", Models: "opaque-video-route", Type: constant.ChannelTypeSora, Group: "a,b"}
+			sora := &model.Channel{Name: "Opaque video route", Models: "opaque-video-route", Type: constant.ChannelTypeSora}
 			require.NoError(t, sora.Insert())
 			video, err := model.PreviewModelPricingConversion("opaque-video-route", model.PricingValues{"ModelPrice": 1.0})
 			require.NoError(t, err)
@@ -497,177 +497,6 @@ export function parseTaskResult() { return {}; }
 			}
 			db := modelManagementDB(t, dialect.kind, os.Getenv(dialect.env))
 
-			t.Run("square_states_follow_catalog_policy", func(t *testing.T) {
-				records := []model.Model{
-					{ModelName: "square-visible", Status: 1},
-					{ModelName: "square-hidden", Status: 0},
-					{ModelName: "square-catalog", Status: 1},
-					{ModelName: "square-hidden-catalog", Status: 0},
-					{ModelName: "square-partial-", NameRule: model.NameRulePrefix, Status: 1},
-					{ModelName: "square-partial-hidden", Status: 0},
-					{ModelName: "square-hidden-", NameRule: model.NameRulePrefix, Status: 0},
-					{ModelName: "square-hidden-override", Status: 1},
-					{ModelName: "square-off-", NameRule: model.NameRulePrefix, Status: 0},
-					{ModelName: "square-empty", NameRule: model.NameRulePrefix, Status: 1},
-					{ModelName: "square-empty-hidden", NameRule: model.NameRulePrefix, Status: 0},
-					{ModelName: "-ending", NameRule: model.NameRuleSuffix, Status: 1},
-					{ModelName: "square-prefix-", NameRule: model.NameRulePrefix, Status: 0},
-					{ModelName: "square-contains", NameRule: model.NameRuleContains, Status: 0},
-				}
-				ids := make([]int, 0, len(records))
-				for i := range records {
-					require.NoError(t, records[i].Insert())
-					ids = append(ids, records[i].Id)
-				}
-				active := model.Channel{Name: "Square active", Type: 1, Key: "fixture", Group: "default", Status: common.ChannelStatusEnabled,
-					Models: "square-visible,square-hidden,square-bare,square-partial-on,square-partial-hidden,square-hidden-child,square-hidden-override,square-prefix-ending,square-contains-ending"}
-				inactive := model.Channel{Name: "Square inactive", Type: 1, Key: "fixture", Group: "default", Status: common.ChannelStatusManuallyDisabled,
-					Models: "square-disabled,square-partial-off,square-off-child"}
-				for _, channel := range []*model.Channel{&active, &inactive} {
-					require.NoError(t, channel.Insert())
-				}
-				t.Cleanup(func() {
-					require.NoError(t, db.Where("channel_id IN ?", []int{active.Id, inactive.Id}).Delete(&model.Ability{}).Error)
-					require.NoError(t, db.Where("id IN ?", []int{active.Id, inactive.Id}).Delete(&model.Channel{}).Error)
-					require.NoError(t, db.Unscoped().Where("id IN ?", ids).Delete(&model.Model{}).Error)
-					model.RefreshPricing()
-				})
-				var response struct {
-					Success bool
-					Data    struct{ Items []model.Model }
-				}
-				modelManagementRequest(t, SearchModelsMeta, "GET", "/api/models/search?include_channel_models=true&keyword=square-&page_size=100", nil, &response)
-				require.True(t, response.Success)
-				byName := make(map[string]model.Model)
-				for _, row := range response.Data.Items {
-					byName[row.ModelName] = row
-				}
-				catalog := make(map[string]bool)
-				model.RefreshPricing()
-				for _, row := range model.GetPricing() {
-					catalog[row.ModelName] = true
-				}
-				expected := map[string]model.ModelSquareState{
-					"square-visible":         model.ModelSquareVisible,
-					"square-hidden":          model.ModelSquareHidden,
-					"square-catalog":         model.ModelSquareUnavailable,
-					"square-hidden-catalog":  model.ModelSquareHidden,
-					"square-bare":            model.ModelSquareVisible,
-					"square-disabled":        model.ModelSquareUnavailable,
-					"square-partial-":        model.ModelSquarePartial,
-					"square-partial-hidden":  model.ModelSquareHidden,
-					"square-partial-on":      model.ModelSquareVisible,
-					"square-partial-off":     model.ModelSquareUnavailable,
-					"square-hidden-":         model.ModelSquarePartial,
-					"square-hidden-child":    model.ModelSquareHidden,
-					"square-hidden-override": model.ModelSquareVisible,
-					"square-off-":            model.ModelSquareHidden,
-					"square-off-child":       model.ModelSquareHidden,
-					"square-empty":           model.ModelSquareUnavailable,
-					"square-empty-hidden":    model.ModelSquareHidden,
-					"square-prefix-ending":   model.ModelSquareHidden,
-					"square-contains-ending": model.ModelSquareVisible,
-					"square-contains":        model.ModelSquareVisible,
-					"square-prefix-":         model.ModelSquareHidden,
-				}
-				for name, state := range expected {
-					row, exists := byName[name]
-					require.True(t, exists, name)
-					assert.Equal(t, state, row.SquareState, name)
-					if row.NameRule == model.NameRuleExact {
-						assert.Equal(t, state == model.ModelSquareVisible, catalog[name], name)
-					}
-				}
-				assert.Zero(t, byName["square-bare"].Id)
-				assert.Zero(t, byName["square-hidden-child"].Id)
-				t.Run("filter_square_state_before_pagination", func(t *testing.T) {
-					type filteredResponse struct {
-						Success bool
-						Data    struct {
-							Items []model.Model
-							Total int
-						}
-					}
-					for _, state := range []model.ModelSquareState{model.ModelSquareVisible, model.ModelSquareUnavailable, model.ModelSquareHidden, model.ModelSquarePartial} {
-						t.Run(string(state), func(t *testing.T) {
-							expectedNames := []string{}
-							for name, expectedState := range expected {
-								if expectedState == state {
-									expectedNames = append(expectedNames, name)
-								}
-							}
-							actualNames := []string{}
-							for page := 1; page <= (len(expectedNames)+1)/2; page++ {
-								var result filteredResponse
-								path := fmt.Sprintf("/api/models/search?include_channel_models=true&keyword=square-&square_state=%s&page_size=2&p=%d", state, page)
-								modelManagementRequest(t, SearchModelsMeta, "GET", path, nil, &result)
-								require.True(t, result.Success)
-								assert.Equal(t, len(expectedNames), result.Data.Total)
-								for _, row := range result.Data.Items {
-									assert.Equal(t, state, row.SquareState)
-									actualNames = append(actualNames, row.ModelName)
-								}
-							}
-							assert.ElementsMatch(t, expectedNames, actualNames)
-							var beyondLastPage filteredResponse
-							modelManagementRequest(t, SearchModelsMeta, "GET", "/api/models/search?include_channel_models=true&keyword=square-&square_state="+string(state)+"&page_size=2&p=99", nil, &beyondLastPage)
-							require.True(t, beyondLastPage.Success)
-							assert.Equal(t, len(expectedNames), beyondLastPage.Data.Total)
-							assert.Empty(t, beyondLastPage.Data.Items)
-						})
-					}
-					for _, test := range []struct {
-						name    string
-						handler gin.HandlerFunc
-						query   string
-						names   []string
-					}{
-						{"list", GetAllModelsMeta, "?include_channel_models=true&square_state=visible", []string{"square-visible", "square-bare", "square-partial-on", "square-hidden-override", "square-contains-ending", "square-contains"}},
-						{"metadata_only", SearchModelsMeta, "?keyword=square-&square_state=visible", []string{"square-visible", "square-hidden-override", "square-contains"}},
-						{"keyword", SearchModelsMeta, "?include_channel_models=true&keyword=square-partial&square_state=hidden", []string{"square-partial-hidden"}},
-						{"policy", SearchModelsMeta, "?include_channel_models=true&keyword=square-&square_state=partial&status=disabled", []string{"square-hidden-"}},
-						{"vendor_and_sync", SearchModelsMeta, "?include_channel_models=true&keyword=square-&square_state=partial&vendor=0&sync_official=no", []string{"square-hidden-", "square-partial-"}},
-						{"no_matches", SearchModelsMeta, "?include_channel_models=true&keyword=square-bare&square_state=hidden", []string{}},
-					} {
-						t.Run(test.name, func(t *testing.T) {
-							var result filteredResponse
-							modelManagementRequest(t, test.handler, "GET", "/api/models/"+test.query+"&page_size=100", nil, &result)
-							require.True(t, result.Success)
-							names := []string{}
-							for _, row := range result.Data.Items {
-								names = append(names, row.ModelName)
-							}
-							assert.Equal(t, len(test.names), result.Data.Total)
-							assert.ElementsMatch(t, test.names, names)
-						})
-					}
-					for _, handler := range []gin.HandlerFunc{GetAllModelsMeta, SearchModelsMeta} {
-						var result filteredResponse
-						recorder := modelManagementRequest(t, handler, "GET", "/api/models/?square_state=unknown", nil, &result)
-						assert.Equal(t, http.StatusBadRequest, recorder.Code)
-						assert.False(t, result.Success)
-					}
-					for _, query := range []string{"p=-1", "page_size=-1"} {
-						recorder := modelManagementRequest(t, SearchModelsMeta, "GET", "/api/models/search?square_state=visible&"+query, nil, nil)
-						assert.Equal(t, http.StatusBadRequest, recorder.Code)
-					}
-					var oversizedPage filteredResponse
-					modelManagementRequest(t, SearchModelsMeta, "GET", "/api/models/search?square_state=visible&keyword=square-&p="+strconv.Itoa(int(^uint(0)>>1)), nil, &oversizedPage)
-					require.True(t, oversizedPage.Success)
-					assert.Equal(t, 3, oversizedPage.Data.Total)
-					assert.Empty(t, oversizedPage.Data.Items)
-				})
-				var detail struct {
-					Success bool
-					Data    model.Model
-				}
-				modelManagementRequest(t, func(c *gin.Context) {
-					c.Params = gin.Params{{Key: "id", Value: strconv.Itoa(records[4].Id)}}
-					GetModelMeta(c)
-				}, "GET", "/api/models/"+strconv.Itoa(records[4].Id), nil, &detail)
-				require.True(t, detail.Success)
-				assert.Equal(t, model.ModelSquarePartial, detail.Data.SquareState)
-			})
 			t.Run("channel_model_listing", func(t *testing.T) {
 				exact := model.Model{ModelName: "listing-exact", Status: 1, SyncOfficial: 1}
 				catalog := model.Model{ModelName: "listing-catalog", Status: 1}
@@ -675,8 +504,8 @@ export function parseTaskResult() { return {}; }
 				for _, item := range []*model.Model{&exact, &catalog, &rule} {
 					require.NoError(t, item.Insert())
 				}
-				active := model.Channel{Name: "Listing active", Type: 1, Key: "fixture", Models: "listing-exact, listing-new,listing-rule-child,listing-new, ,", Group: "default", Status: common.ChannelStatusEnabled}
-				inactive := model.Channel{Name: "Listing inactive", Type: 1, Key: "fixture", Models: "listing-new,listing-disabled", Group: "default", Status: common.ChannelStatusManuallyDisabled}
+				active := model.Channel{Name: "Listing active", Type: 1, Key: "fixture", Models: "listing-exact, listing-new,listing-rule-child,listing-new, ,", Status: common.ChannelStatusEnabled}
+				inactive := model.Channel{Name: "Listing inactive", Type: 1, Key: "fixture", Models: "listing-new,listing-disabled", Status: common.ChannelStatusManuallyDisabled}
 				for _, channel := range []*model.Channel{&active, &inactive} {
 					require.NoError(t, channel.Insert())
 				}
@@ -917,16 +746,16 @@ export function parseTaskResult() { return {}; }
 				disabled := model.Channel{Name: "Disabled route", Type: 1, Status: common.ChannelStatusManuallyDisabled}
 				require.NoError(t, db.Create(&active).Error)
 				require.NoError(t, db.Create(&disabled).Error)
+				// Abilities are unique per (model, channel_id), so one row per channel.
 				require.NoError(t, db.Create(&[]model.Ability{
-					{Model: "matrix-hidden-unpriced", Group: "available", ChannelId: active.Id, Enabled: true},
-					{Model: "matrix-hidden-unpriced", Group: "disabled", ChannelId: disabled.Id, Enabled: true},
-					{Model: "matrix-hidden-unpriced", Group: "inactive", ChannelId: active.Id, Enabled: false},
+					{Model: "matrix-hidden-unpriced", ChannelId: active.Id, Enabled: true},
+					{Model: "matrix-hidden-unpriced", ChannelId: disabled.Id, Enabled: true},
 				}).Error)
 				exact := &model.Model{ModelName: "matrix-hidden-unpriced", Status: 0, SyncOfficial: 0}
 				require.NoError(t, exact.Insert())
 				rule := &model.Model{ModelName: "matrix-hidden-", NameRule: model.NameRulePrefix}
 				enrichModels([]*model.Model{exact, rule})
-				assert.Equal(t, []string{"available"}, exact.EnableGroups)
+				assert.Empty(t, exact.EnableGroups, "the group dimension is removed")
 				assert.Equal(t, []model.BoundChannel{{Name: "Active route", Type: 1}}, exact.BoundChannels)
 				assert.Equal(t, []string{"matrix-hidden-unpriced"}, rule.MatchedModels)
 				assert.Empty(t, exact.Endpoints, "inferred endpoints must not become stored configuration")
@@ -959,7 +788,7 @@ export function parseTaskResult() { return {}; }
 				require.NoError(t, local.Insert())
 				blocked := &model.Model{ModelName: "matrix-blocked", Status: 1, SyncOfficial: 0}
 				require.NoError(t, blocked.Insert())
-				require.NoError(t, db.Create(&model.Ability{Model: "matrix-new", Group: "default", ChannelId: 1, Enabled: true}).Error)
+				require.NoError(t, db.Create(&model.Ability{Model: "matrix-new", ChannelId: 1, Enabled: true}).Error)
 				var revision atomic.Int32
 				var failVendors atomic.Bool
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1093,7 +922,7 @@ func TestVendorManagementDatabaseMatrix(t *testing.T) {
 			t.Run("pricing_reads_keep_default_brands_without_writing_vendors", func(t *testing.T) {
 				channel := model.Channel{Name: "Vendor fixture", Type: 1, Status: common.ChannelStatusEnabled}
 				require.NoError(t, db.Create(&channel).Error)
-				require.NoError(t, db.Create(&model.Ability{Model: "gemini-vendor-fixture", Group: "default", ChannelId: channel.Id, Enabled: true}).Error)
+				require.NoError(t, db.Create(&model.Ability{Model: "gemini-vendor-fixture", ChannelId: channel.Id, Enabled: true}).Error)
 				model.RefreshPricing()
 				model.GetPricing()
 				vendors := model.GetVendors()
@@ -1144,7 +973,7 @@ func TestVendorManagementDatabaseMatrix(t *testing.T) {
 				require.NoError(t, err)
 				channel := model.Channel{Name: "Unchanged vendor channel", Type: 1, Status: common.ChannelStatusEnabled}
 				require.NoError(t, db.Create(&channel).Error)
-				ability := model.Ability{Model: one.ModelName, Group: "default", ChannelId: channel.Id, Enabled: true}
+				ability := model.Ability{Model: one.ModelName, ChannelId: channel.Id, Enabled: true}
 				require.NoError(t, db.Create(&ability).Error)
 				linked, total, err := model.SearchVendors("", 0, 20, "linked")
 				require.NoError(t, err)
@@ -1263,7 +1092,6 @@ func TestVendorManagementDatabaseMatrix(t *testing.T) {
 				assert.Equal(t, channel.Status, retainedChannel.Status)
 				var retainedAbility model.Ability
 				require.NoError(t, db.Where("model = ? AND channel_id = ?", one.ModelName, channel.Id).First(&retainedAbility).Error)
-				assert.Equal(t, ability.Group, retainedAbility.Group)
 				assert.Equal(t, ability.Enabled, retainedAbility.Enabled)
 			})
 			t.Run("concurrent_create_and_delete_never_orphan_model", func(t *testing.T) {
@@ -1308,7 +1136,7 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 			}
 			metadataOnly := model.Model{ModelName: "metadata-only", Status: 1}
 			require.NoError(t, metadataOnly.Insert())
-			channel := model.Channel{Name: "Retained channel", Type: 1, Key: "fixture-key", Models: metadataOnly.ModelName, Group: "default", Status: common.ChannelStatusEnabled}
+			channel := model.Channel{Name: "Retained channel", Type: 1, Key: "fixture-key", Models: metadataOnly.ModelName, Status: common.ChannelStatusEnabled}
 			require.NoError(t, db.Create(&channel).Error)
 			require.NoError(t, channel.UpdateAbilities(db))
 			recorder := modelManagementRequest(t, func(c *gin.Context) {
@@ -1334,10 +1162,10 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 					mapping := `{"` + name + `":"upstream-name"}`
 					priority, weight := int64(7), uint(9)
 					channels := []model.Channel{
-						{Name: "Enabled", Type: 1, Key: "fixture-key", Models: name + "," + name + "-keep," + second.ModelName, Group: "default,vip", Status: common.ChannelStatusEnabled, ModelMapping: &mapping, Priority: &priority, Weight: &weight},
-						{Name: "Disabled", Type: 1, Models: name + ",prefix-" + name, Group: "disabled-group", Status: common.ChannelStatusManuallyDisabled},
-						{Name: "Last model", Type: 1, Models: name, Group: "last-model-group", Status: common.ChannelStatusEnabled},
-						{Name: "Case-sensitive name", Type: 1, Models: strings.ToUpper(name), Group: "case-group", Status: common.ChannelStatusEnabled},
+						{Name: "Enabled", Type: 1, Key: "fixture-key", Models: name + "," + name + "-keep," + second.ModelName, Status: common.ChannelStatusEnabled, ModelMapping: &mapping, Priority: &priority, Weight: &weight},
+						{Name: "Disabled", Type: 1, Models: name + ",prefix-" + name, Status: common.ChannelStatusManuallyDisabled},
+						{Name: "Last model", Type: 1, Models: name, Status: common.ChannelStatusEnabled},
+						{Name: "Case-sensitive name", Type: 1, Models: strings.ToUpper(name), Status: common.ChannelStatusEnabled},
 					}
 					for i := range channels {
 						require.NoError(t, db.Create(&channels[i]).Error)
@@ -1345,7 +1173,7 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 					}
 					common.MemoryCacheEnabled = true
 					model.InitChannelCache()
-					cached, err := model.GetRandomSatisfiedChannel("default", name, 0, nil)
+					cached, err := model.GetRandomSatisfiedChannelForDepartment(0, name, 0, nil)
 					require.NoError(t, err)
 					require.NotNil(t, cached)
 					baseline, err := model.GetModelPricingSnapshot([]string{name})
@@ -1385,7 +1213,7 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 						require.NoError(t, db.First(&after, original.Id).Error)
 						assert.Equal(t, original, after)
 					}
-					cached, err = model.GetRandomSatisfiedChannel("default", name, 0, nil)
+					cached, err = model.GetRandomSatisfiedChannelForDepartment(0, name, 0, nil)
 					require.NoError(t, err)
 					require.NotNil(t, cached)
 					recorder := modelManagementRequest(t, BatchDeleteModelMeta, http.MethodPost, "/api/models/delete", body, &response)
@@ -1399,7 +1227,9 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 					}
 					var abilities []model.Ability
 					require.NoError(t, db.Where("channel_id IN ?", []int{channels[0].Id, channels[1].Id, channels[2].Id, channels[3].Id}).Find(&abilities).Error)
-					assert.Len(t, abilities, 4)
+					// The channel whose only model was removed keeps an empty model list and
+					// therefore has no abilities; the other three channels each keep one.
+					assert.Len(t, abilities, 3)
 					for _, ability := range abilities {
 						assert.NotEqual(t, name, ability.Model)
 						assert.NotEqual(t, second.ModelName, ability.Model)
@@ -1413,11 +1243,9 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 							assert.False(t, ability.Enabled)
 						}
 					}
-					for _, group := range []string{"default", "vip", "last-model-group"} {
-						cached, _ = model.GetRandomSatisfiedChannel(group, name, 0, nil)
-						assert.Nil(t, cached)
-					}
-					cached, err = model.GetRandomSatisfiedChannel("default", name+"-keep", 0, nil)
+					cached, _ = model.GetRandomSatisfiedChannelForDepartment(0, name, 0, nil)
+					assert.Nil(t, cached)
+					cached, err = model.GetRandomSatisfiedChannelForDepartment(0, name+"-keep", 0, nil)
 					require.NoError(t, err)
 					require.NotNil(t, cached)
 					pricingAfter, err := model.GetModelPricingSnapshot([]string{name, second.ModelName})
@@ -1435,7 +1263,7 @@ func TestModelDeletionDatabaseMatrix(t *testing.T) {
 					metadata := model.Model{ModelName: name, NameRule: model.NameRuleExact, Status: 1}
 					require.NoError(t, metadata.Insert())
 					keep := name + "-keep"
-					channel := model.Channel{Name: "Independent pricing removal", Type: 1, Models: name + "," + keep, Group: "pricing-removal", Status: common.ChannelStatusEnabled}
+					channel := model.Channel{Name: "Independent pricing removal", Type: 1, Models: name + "," + keep, Status: common.ChannelStatusEnabled}
 					require.NoError(t, db.Create(&channel).Error)
 					require.NoError(t, channel.UpdateAbilities(db))
 					model.InitChannelCache()

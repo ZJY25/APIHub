@@ -2083,7 +2083,7 @@ func TestRouteTaskPluginEndpointUsesSelectedChannel(t *testing.T) {
 			// Every table belongs to this run, including when a developer points
 			// a test DSN at a database shared with another test suite.
 			database.Config.NamingStrategy = schema.NamingStrategy{TablePrefix: "endpoint_route_" + common.GetUUID() + "_"}
-			require.NoError(t, database.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.Task{}))
+			require.NoError(t, database.AutoMigrate(&model.Channel{}, &model.ChannelDepartment{}, &model.Ability{}, &model.Task{}))
 			t.Cleanup(func() {
 				for _, table := range []any{&model.Ability{}, &model.Channel{}, &model.Task{}} {
 					require.NoError(t, database.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(table).Error)
@@ -2122,7 +2122,7 @@ func TestRouteTaskPluginEndpointUsesSelectedChannel(t *testing.T) {
 						pluginOnly, wantPlugin   bool
 						multipart, stream        bool
 						pinOrdinary, pinPlugin   bool
-						wrongGroup, wrongModel   bool
+						wrongModel               bool
 						disabled, unrelated      bool
 						decoderRejects, syncOnly bool
 						originPin, retry         bool
@@ -2140,7 +2140,6 @@ func TestRouteTaskPluginEndpointUsesSelectedChannel(t *testing.T) {
 						{name: "unbound New API uses ordinary relay", ordinaryType: constant.ChannelTypeNewAPI, decoderRejects: true},
 						{name: "unrelated type 61 cannot steal request", unrelated: true, pluginPriority: 20},
 						{name: "disabled plugin channel is ignored", disabled: true, pluginPriority: 20},
-						{name: "plugin in another group is ignored", wrongGroup: true, pluginPriority: 20},
 						{name: "plugin without requested model is ignored", wrongModel: true, pluginPriority: 20},
 						{name: "ordinary channel pin wins", pinOrdinary: true, pluginPriority: 20},
 						{name: "plugin channel pin wins", pinPlugin: true, wantPlugin: true},
@@ -2185,11 +2184,11 @@ func TestRouteTaskPluginEndpointUsesSelectedChannel(t *testing.T) {
 								require.NoError(t, err)
 								t.Cleanup(func() { require.NoError(t, jsplugin.DefaultRegistry.Unregister(key)) })
 							}
-							ordinary := &model.Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "ordinary", Key: "ordinary-key", Group: "route-test", Models: modelName, Priority: common.GetPointer(tc.ordinaryPriority + 1)}
+							ordinary := &model.Channel{Type: constant.ChannelTypeOpenAI, Status: common.ChannelStatusEnabled, Name: "ordinary", Key: "ordinary-key", Models: modelName, Priority: common.GetPointer(tc.ordinaryPriority + 1)}
 							if tc.ordinaryType != 0 {
 								ordinary.Type = tc.ordinaryType
 							}
-							plugin := &model.Channel{Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Name: "plugin", Key: "plugin-key", Group: "route-test", Models: modelName, Priority: &tc.pluginPriority}
+							plugin := &model.Channel{Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Name: "plugin", Key: "plugin-key", Models: modelName, Priority: &tc.pluginPriority}
 							if tc.pluginType != 0 {
 								plugin.Type = tc.pluginType
 							}
@@ -2203,9 +2202,6 @@ func TestRouteTaskPluginEndpointUsesSelectedChannel(t *testing.T) {
 							if tc.unrelated {
 								plugin.SetSetting(kitdto.ChannelSettings{TaskPluginKey: "unrelated"})
 							}
-							if tc.wrongGroup {
-								plugin.Group = "another-group"
-							}
 							if tc.wrongModel {
 								plugin.Models = "another-model"
 							}
@@ -2217,7 +2213,7 @@ func TestRouteTaskPluginEndpointUsesSelectedChannel(t *testing.T) {
 								channels = append(channels, ordinary)
 							}
 							if tc.originPin || tc.retry || tc.shared {
-								alternate := &model.Channel{Type: ordinary.Type, Status: common.ChannelStatusEnabled, Name: "alternate", Key: "alternate-key", Group: "route-test", Models: modelName}
+								alternate := &model.Channel{Type: ordinary.Type, Status: common.ChannelStatusEnabled, Name: "alternate", Key: "alternate-key", Models: modelName}
 								if tc.wantPlugin {
 									alternate.Type = plugin.Type
 									alternate.SetSetting(plugin.GetSetting())
@@ -2256,7 +2252,6 @@ func TestRouteTaskPluginEndpointUsesSelectedChannel(t *testing.T) {
 							reached := false
 							router := gin.New()
 							router.POST(path, func(c *gin.Context) {
-								common.SetContextKey(c, constant.ContextKeyUsingGroup, "route-test")
 								common.SetContextKey(c, constant.ContextKeyUserId, 7)
 								if tc.pinOrdinary || tc.pinPlugin {
 									id := ordinary.Id
@@ -2302,7 +2297,7 @@ func TestRouteTaskPluginEndpointUsesSelectedChannel(t *testing.T) {
 								assert.Equal(t, expected.Id, common.GetContextKeyInt(c, constant.ContextKeyChannelId))
 								assert.Equal(t, expected.Key, common.GetContextKeyString(c, constant.ContextKeyChannelKey))
 								if tc.retry {
-									next, _, err := service.CacheGetRandomSatisfiedChannel(&service.RetryParam{Ctx: c, TokenGroup: "route-test", ModelName: modelName, Retry: common.GetPointer(1)})
+									next, _, err := service.CacheGetRandomSatisfiedChannel(&service.RetryParam{Ctx: c, ModelName: modelName, Retry: common.GetPointer(1)})
 									require.NoError(t, err)
 									require.NotNil(t, next)
 									assert.Equal(t, channels[len(channels)-1].Id, next.Id)
@@ -2427,7 +2422,7 @@ func TestPrepareTaskPluginRouteDecodesEverySharedSubmitCandidate(t *testing.T) {
 // or keeps the alias, and a rejection names the client's model.
 func TestPrepareTaskPluginRouteMatchesChannelAliases(t *testing.T) {
 	setupTaskPluginRouteDB(t)
-	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.Channel{}, &model.ChannelDepartment{}))
 	require.NoError(t, model.DB.Create(&model.Channel{Type: constant.ChannelTypeTaskPlugin, Status: common.ChannelStatusEnabled, Key: "key",
 		Models:       "scoped-alias,outside-alias,shared-alias",
 		ModelMapping: common.GetPointer(`{"scoped-alias":"scoped-model","outside-alias":"other-model","shared-alias":"shared-model"}`)}).Error)

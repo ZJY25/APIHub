@@ -68,7 +68,6 @@ const key = apiKeySchema.parse({
   expired_time: -1,
   created_time: 0,
   accessed_time: 0,
-  group: 'default',
   model_limits_enabled: false,
 })
 const i18n = createInstance()
@@ -136,9 +135,13 @@ function renderQuota(apiKey: ApiKey = key) {
 beforeEach(() => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   localStorage.clear()
-  useSystemConfigStore
-    .getState()
-    .setConfig({ currency: { ...DEFAULT_CURRENCY_CONFIG } })
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
+  })
   vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: {} } })
 })
 afterEach(() => {
@@ -146,9 +149,13 @@ afterEach(() => {
   toast.dismiss()
   localStorage.clear()
   clients.splice(0).forEach((client) => client.clear())
-  useSystemConfigStore
-    .getState()
-    .setConfig({ currency: { ...DEFAULT_CURRENCY_CONFIG } })
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
+  })
 })
 
 it('shows desktop remaining and used amounts side by side without labels, with the currency only in the header', () => {
@@ -208,7 +215,7 @@ it('shows unlimited with cumulative usage and explains it on demand', async () =
   const detail = await screen.findByRole('dialog')
   expect(within(detail).getByText('120')).toBeInTheDocument()
   expect(detail).toHaveTextContent(
-    'This API key has no quota limit. Requests still require available wallet or subscription quota.'
+    'This API key has no quota limit. Requests still require available wallet quota.'
   )
 })
 
@@ -350,7 +357,7 @@ async function renderKeysPage(status = 1, overrides: Partial<ApiKey> = {}) {
 
 it('combines creation and last use while keeping expiry, models and IP restrictions separate', async () => {
   await renderKeysPage()
-  for (const name of ['Name', 'API Key', 'Group', 'Models', 'IP Restriction']) {
+  for (const name of ['Name', 'API Key', 'Models', 'IP Restriction']) {
     expect(screen.getByRole('columnheader', { name })).toBeInTheDocument()
   }
   expect(screen.getByRole('columnheader', { name: 'Time' })).toBeInTheDocument()
@@ -467,8 +474,6 @@ it('keeps full mobile information without group or quota section headings', asyn
     expect(
       screen.queryByText(zh.translation['Group'], { exact: true })
     ).not.toBeInTheDocument()
-    expect(screen.getByText('default')).toBeInTheDocument()
-    expect(screen.getByText('1x')).toBeInTheDocument()
     expect(screen.getByText(zh.translation['Models'])).toBeInTheDocument()
     expect(
       screen.getByText(zh.translation['IP Restriction'])

@@ -32,7 +32,6 @@ var accessTokenExemptRoutes = []string{
 	"GET /api/about",
 	"GET /api/home_page_content",
 	"GET /api/ratio_config",
-	"GET /api/user/groups",
 
 	// Anonymous account entry points.
 	"GET /api/verification",
@@ -62,10 +61,6 @@ var accessTokenExemptRoutes = []string{
 	"POST /api/waffo-pancake/webhook/:env",
 	"GET /api/user/epay/notify",
 	"POST /api/user/epay/notify",
-	"GET /api/subscription/epay/notify",
-	"POST /api/subscription/epay/notify",
-	"GET /api/subscription/epay/return",
-	"POST /api/subscription/epay/return",
 
 	// API key authentication (TokenAuthReadOnly).
 	"GET /api/usage/token/",

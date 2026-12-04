@@ -1,19 +1,52 @@
 package controller
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"net/http"
-	"net/http/httptest"
 )
+
+func TestBuildUpstreamBillingExpressionTranscribesOriginalPrices(t *testing.T) {
+	input := decimal.NewFromInt(1_000_000).Div(decimal.NewFromFloat(common.QuotaPerUnit))
+
+	expression, reason := model.BuildUpstreamBillingExpression("sync-token", map[string]any{
+		"model_ratio":      float64(1),
+		"completion_ratio": float64(2),
+		"cache_ratio":      float64(1),
+		"image_ratio":      float64(0.5),
+	})
+	require.Empty(t, reason)
+	assert.Equal(t, `tier("base", p * `+input.String()+` + c * `+input.Mul(decimal.NewFromInt(2)).String()+` + img * `+input.Mul(decimal.NewFromFloat(0.5)).String()+`)`, expression)
+
+	expression, reason = model.BuildUpstreamBillingExpression("sync-fixed", map[string]any{"model_price": float64(0.25)})
+	require.Empty(t, reason)
+	assert.Equal(t, `tier("request", fixed(0.25))`, expression)
+
+	expression, reason = model.BuildUpstreamBillingExpression("gpt-image-1", map[string]any{"model_price": float64(0.25)})
+	require.Empty(t, reason)
+	assert.Equal(t, `tier("image", fixed(0.25)) * image_count`, expression)
+
+	expression, reason = model.BuildUpstreamBillingExpression("sync-existing", map[string]any{
+		"billing_mode": billing_setting.BillingModeTieredExpr,
+		"billing_expr": `tier("base", p * 3)`,
+	})
+	require.Empty(t, reason)
+	assert.Equal(t, `tier("base", p * 3)`, expression)
+
+	_, reason = model.BuildUpstreamBillingExpression("sync-missing-output", map[string]any{"model_ratio": float64(1)})
+	assert.Contains(t, reason, "output price")
+}
 
 func TestPricingSyncExpressionPriority(t *testing.T) {
 	expression := `tier("base", p * 2 + c * 8 + cr * 0)`

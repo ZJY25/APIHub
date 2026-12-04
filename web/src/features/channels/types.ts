@@ -51,7 +51,7 @@ export const channelSchema = z.object({
   balance: z.number().default(0), // in USD
   balance_updated_time: z.number(),
   models: z.string().default(''),
-  group: z.string().default('default'),
+  department_ids: z.array(z.number()).default([]),
   used_quota: z.number().default(0),
   model_mapping: z.string().nullish(),
   status_code_mapping: z.string().nullish(),
@@ -285,7 +285,6 @@ export interface GetChannelsParams {
   page_size?: number
   status?: string // 'enabled', 'disabled', or empty for all
   type?: number
-  group?: string
   id_sort?: boolean
   tag_mode?: boolean
   sort_by?: ChannelSortBy
@@ -294,7 +293,6 @@ export interface GetChannelsParams {
 
 export interface SearchChannelsParams {
   keyword?: string
-  group?: string
   model?: string
   status?: string
   type?: number
@@ -347,7 +345,6 @@ export interface TagOperationParams {
   weight?: number
   model_mapping?: string
   models?: string
-  groups?: string
 }
 
 // ============================================================================
@@ -361,7 +358,7 @@ export interface ChannelFormData {
   key: string
   openai_organization?: string
   models: string
-  group: string
+  department_ids: number[]
   model_mapping?: string
   priority?: number
   weight?: number

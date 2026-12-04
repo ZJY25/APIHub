@@ -147,8 +147,6 @@ func TestDeepSeekToolsHelper(t *testing.T) {
 			c.Request.Header.Set("Content-Type", "application/json")
 			routingName := map[string]string{search: constant.DeepSeekSearchModel, fetch: constant.DeepSeekFetchModel}[tc.path]
 			common.SetContextKey(c, constant.ContextKeyOriginalModel, routingName)
-			common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
-			common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
 			common.SetContextKey(c, constant.ContextKeyChannelType, tc.channelType)
 			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, upstream.URL)
 			common.SetContextKey(c, constant.ContextKeyChannelKey, "sk-test")

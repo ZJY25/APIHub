@@ -105,29 +105,29 @@ const DEFAULT_FLOW_LABEL_COLOR = '#475569'
 const DEFAULT_FLOW_ACTIVE_STROKE = 'rgba(15, 23, 42, 0.7)'
 
 const FLOW_NODE_KINDS: readonly FlowNodeKind[] = [
+  'department',
   'user',
   'node',
   'token',
-  'group',
   'model',
   'channel',
 ]
 const FLOW_NODE_KIND_SET = new Set<FlowNodeKind>(FLOW_NODE_KINDS)
 
 const OTHER_FLOW_NODE_IDS: Record<FlowNodeKind, string> = {
+  department: 'department:__other__',
   user: 'user:__other__',
   node: 'node:__other__',
   token: 'token:__other__',
-  group: 'group:__other__',
   model: 'model:__other__',
   channel: 'channel:__other__',
 }
 
 const DEFAULT_OTHER_FLOW_NODE_LABELS: Record<FlowNodeKind, string> = {
+  department: 'Other departments',
   user: 'Other users',
   node: 'Other nodes',
   token: 'Other tokens',
-  group: 'Other groups',
   model: 'Other models',
   channel: 'Other channels',
 }
@@ -135,10 +135,10 @@ const DEFAULT_OTHER_FLOW_NODE_LABELS: Record<FlowNodeKind, string> = {
 // Kinds whose labels can leak identity (people, keys, infra, business setup).
 // Model names are public, so they stay visible even when masking is on.
 const SENSITIVE_FLOW_KINDS = new Set<FlowNodeKind>([
+  'department',
   'user',
   'node',
   'token',
-  'group',
   'channel',
 ])
 
@@ -204,12 +204,16 @@ function deletedTokenLabel(tokenID: number, ctx: FlowPathContext): string {
   return ctx.deletedTokenLabel?.(tokenID) ?? `token-${tokenID}`
 }
 
-function groupNode(row: FlowQuotaDataItem): FlowPathNode {
-  const useGroup = row.use_group || 'unknown'
+function departmentNode(row: FlowQuotaDataItem): FlowPathNode {
+  const departmentID = numberValue(row.department_id)
+  const departmentName = row.department_name
   return {
-    id: `group:${useGroup}`,
-    label: useGroup,
-    kind: 'group',
+    id:
+      departmentID > 0
+        ? `department:${departmentID}`
+        : `department:${departmentName || 'unknown'}`,
+    label: departmentName || 'Unassigned',
+    kind: 'department',
   }
 }
 
@@ -239,18 +243,18 @@ const NODE_BUILDERS: Record<
   FlowNodeKind,
   (row: FlowQuotaDataItem, ctx: FlowPathContext) => FlowPathNode
 > = {
+  department: departmentNode,
   user: userNode,
   node: nodeNameNode,
   token: tokenNode,
-  group: groupNode,
   model: modelNode,
   channel: channelNode,
 }
 
 const ROLE_FLOW_STAGES: Record<FlowRole, FlowNodeKind[]> = {
-  root: ['user', 'node', 'token', 'group', 'model', 'channel'],
-  admin: ['user', 'group', 'model', 'channel'],
-  user: ['token', 'group', 'model'],
+  root: ['department', 'user', 'node', 'token', 'model', 'channel'],
+  admin: ['department', 'user', 'model', 'channel'],
+  user: ['token', 'model'],
 }
 
 // A Sankey needs at least two columns to draw any link, so hiding stages can

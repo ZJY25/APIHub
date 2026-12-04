@@ -16,8 +16,12 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { formatCurrencyFromUSD, formatQuotaWithCurrency } from '@/lib/currency'
+import { formatCurrencyFromCNY, formatQuotaWithCurrency } from '@/lib/currency'
 import { formatTimestampToDate } from '@/lib/format'
+import {
+  DEFAULT_CHANNEL_BALANCE_ALERT_THRESHOLD,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import {
   CHANNEL_STATUS_CONFIG,
@@ -234,40 +238,10 @@ export function parseModelsList(models: string): string[] {
 }
 
 /**
- * Parse comma-separated groups list.
- * Sorts with 'default' group first, then locale-sorted alphabetically.
- */
-export function parseGroupsList(groups: string): string[] {
-  if (!groups) {
-    return []
-  }
-  const list = groups
-    .split(',')
-    .map((g) => g.trim())
-    .filter((g) => g.length > 0)
-  return list.sort((a, b) => {
-    if (a === 'default') {
-      return -1
-    }
-    if (b === 'default') {
-      return 1
-    }
-    return a.localeCompare(b)
-  })
-}
-
-/**
  * Format models array back to string
  */
 export function formatModelsString(models: string[]): string {
   return models.join(',')
-}
-
-/**
- * Format groups array back to string
- */
-export function formatGroupsString(groups: string[]): string {
-  return groups.join(',')
 }
 
 // ============================================================================
@@ -326,17 +300,33 @@ export function validateChannelSettings(settings: string): boolean {
 // ============================================================================
 
 /**
- * Format balance with currency symbol
+ * Format balance with currency symbol. Channel balances are stored in CNY.
  */
 export function formatBalance(balance: number | null | undefined): string {
   if (balance == null || Number.isNaN(balance)) {
     return '-'
   }
-  return formatCurrencyFromUSD(balance, {
+  return formatCurrencyFromCNY(balance, {
     digitsLarge: 2,
     digitsSmall: 2,
     abbreviate: false,
   })
+}
+
+/**
+ * Low-balance threshold in CNY, shared with the channel balance alert.
+ */
+export function getChannelBalanceAlertThreshold(): number {
+  const threshold =
+    useSystemConfigStore.getState().config.channelBalanceAlertThreshold
+  if (
+    typeof threshold === 'number' &&
+    Number.isFinite(threshold) &&
+    threshold > 0
+  ) {
+    return threshold
+  }
+  return DEFAULT_CHANNEL_BALANCE_ALERT_THRESHOLD
 }
 
 /**
@@ -348,10 +338,11 @@ export function getBalanceVariant(
   if (balance === 0) {
     return 'neutral'
   }
-  if (balance < 1) {
+  const threshold = getChannelBalanceAlertThreshold()
+  if (balance < threshold) {
     return 'danger'
   }
-  if (balance < 10) {
+  if (balance < threshold * 2) {
     return 'warning'
   }
   return 'success'
@@ -548,13 +539,6 @@ export function validateModels(models: string): boolean {
 }
 
 /**
- * Validate groups list
- */
-export function validateGroups(groups: string): boolean {
-  return parseGroupsList(groups).length > 0
-}
-
-/**
  * Check if channel needs attention (low balance, auto-disabled, etc.)
  */
 export function channelNeedsAttention(channel: Channel): boolean {
@@ -563,8 +547,8 @@ export function channelNeedsAttention(channel: Channel): boolean {
     return true
   }
 
-  // Low balance (less than $1)
-  if (channel.balance > 0 && channel.balance < 1) {
+  // Low balance (below the shared alert threshold in CNY)
+  if (channel.balance > 0 && channel.balance < getChannelBalanceAlertThreshold()) {
     return true
   }
 
@@ -588,7 +572,7 @@ export function getAttentionReason(channel: Channel): string | null {
   if (channel.status === 3) {
     return 'Auto-disabled'
   }
-  if (channel.balance > 0 && channel.balance < 1) {
+  if (channel.balance > 0 && channel.balance < getChannelBalanceAlertThreshold()) {
     return 'Low balance'
   }
   if (
@@ -651,7 +635,7 @@ export function aggregateChannelsByTag(
         name: tag,
         type: 0,
         status: undefined as unknown as number,
-        group: '',
+        department_ids: [],
         used_quota: 0,
         response_time: 0,
         priority: -1 as unknown as number | null,
@@ -696,19 +680,6 @@ export function aggregateChannelsByTag(
       tagRow.weight = channel.weight
     } else if (tagRow.weight !== channel.weight) {
       tagRow.weight = null
-    }
-
-    // Aggregate group (concatenate and deduplicate)
-    if (tagRow.group === '') {
-      tagRow.group = channel.group
-    } else {
-      const existingGroups = new Set(tagRow.group.split(',').filter(Boolean))
-      const newGroups = channel.group.split(',').filter(Boolean)
-      newGroups.forEach((g) => {
-        if (!existingGroups.has(g)) {
-          tagRow.group += `,${g}`
-        }
-      })
     }
 
     // Aggregate status (enabled if any child is enabled)

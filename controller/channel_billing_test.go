@@ -9,12 +9,13 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestGetDeepSeekBalanceUSD(t *testing.T) {
+func TestGetDeepSeekBalanceCNY(t *testing.T) {
 	tests := []struct {
 		name            string
 		responseJSON    string
@@ -26,31 +27,31 @@ func TestGetDeepSeekBalanceUSD(t *testing.T) {
 			name:            "prefers USD when USD precedes CNY",
 			responseJSON:    `{"balance_infos":[{"currency":"USD","total_balance":"12.50"},{"currency":"CNY","total_balance":"73.00"}]}`,
 			usdExchangeRate: 7.3,
-			want:            12.5,
+			want:            91.25,
 		},
 		{
 			name:            "prefers USD when CNY precedes USD",
 			responseJSON:    `{"balance_infos":[{"currency":"CNY","total_balance":"73.00"},{"currency":"USD","total_balance":"12.50"}]}`,
 			usdExchangeRate: 7.3,
-			want:            12.5,
+			want:            91.25,
 		},
 		{
-			name:            "converts CNY when USD is absent",
+			name:            "returns CNY unchanged when USD is absent",
 			responseJSON:    `{"balance_infos":[{"currency":"CNY","total_balance":"73.00"}]}`,
 			usdExchangeRate: 7.3,
-			want:            10,
+			want:            73,
 		},
 		{
-			name:            "converts CNY when USD balance is zero",
+			name:            "uses CNY when USD balance is zero",
 			responseJSON:    `{"balance_infos":[{"currency":"USD","total_balance":"0.00"},{"currency":"CNY","total_balance":"73.00"}]}`,
 			usdExchangeRate: 7.3,
-			want:            10,
+			want:            73,
 		},
 		{
-			name:            "converts CNY when zero USD follows CNY",
+			name:            "uses CNY when zero USD follows CNY",
 			responseJSON:    `{"balance_infos":[{"currency":"CNY","total_balance":"73.00"},{"currency":"USD","total_balance":"0.00"}]}`,
 			usdExchangeRate: 7.3,
-			want:            10,
+			want:            73,
 		},
 		{
 			name:            "returns zero when USD balance is zero and CNY is absent",
@@ -95,28 +96,28 @@ func TestGetDeepSeekBalanceUSD(t *testing.T) {
 			wantErrContains: "CNY balance must be non-negative",
 		},
 		{
-			name:            "returns error for non-positive CNY exchange rate",
-			responseJSON:    `{"balance_infos":[{"currency":"CNY","total_balance":"73.00"}]}`,
+			name:            "returns error for non-positive exchange rate with a USD wallet",
+			responseJSON:    `{"balance_infos":[{"currency":"USD","total_balance":"1.00"},{"currency":"CNY","total_balance":"73.00"}]}`,
 			usdExchangeRate: 0,
 			wantErrContains: "USD exchange rate must be greater than zero",
 		},
 		{
-			name:            "rejects NaN CNY exchange rate",
-			responseJSON:    `{"balance_infos":[{"currency":"CNY","total_balance":"73.00"}]}`,
+			name:            "rejects NaN exchange rate with a USD wallet",
+			responseJSON:    `{"balance_infos":[{"currency":"USD","total_balance":"1.00"}]}`,
 			usdExchangeRate: math.NaN(),
 			wantErrContains: "USD exchange rate must be finite",
 		},
 		{
-			name:            "rejects positive infinity CNY exchange rate",
-			responseJSON:    `{"balance_infos":[{"currency":"CNY","total_balance":"73.00"}]}`,
+			name:            "rejects positive infinity exchange rate with a USD wallet",
+			responseJSON:    `{"balance_infos":[{"currency":"USD","total_balance":"1.00"}]}`,
 			usdExchangeRate: math.Inf(1),
 			wantErrContains: "USD exchange rate must be finite",
 		},
 		{
-			name:            "rejects CNY conversion overflow",
-			responseJSON:    `{"balance_infos":[{"currency":"CNY","total_balance":"1.7976931348623157e+308"}]}`,
-			usdExchangeRate: math.SmallestNonzeroFloat64,
-			wantErrContains: "converted USD balance must be finite",
+			name:            "rejects USD conversion overflow",
+			responseJSON:    `{"balance_infos":[{"currency":"USD","total_balance":"1.7976931348623157e+308"}]}`,
+			usdExchangeRate: 7.3,
+			wantErrContains: "converted CNY balance must be finite",
 		},
 	}
 
@@ -125,7 +126,7 @@ func TestGetDeepSeekBalanceUSD(t *testing.T) {
 			var response DeepSeekUsageResponse
 			require.NoError(t, common.Unmarshal([]byte(test.responseJSON), &response))
 
-			balance, err := getDeepSeekBalanceUSD(response, test.usdExchangeRate)
+			balance, err := getDeepSeekBalanceCNY(response, test.usdExchangeRate)
 			if test.wantErrContains != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), test.wantErrContains)
@@ -142,6 +143,9 @@ func TestRootWalletQuotaFromChannelBalances(t *testing.T) {
 	savedQuotaPerUnit := common.QuotaPerUnit
 	common.QuotaPerUnit = 500000
 	t.Cleanup(func() { common.QuotaPerUnit = savedQuotaPerUnit })
+	savedRate := operation_setting.USDExchangeRate
+	operation_setting.USDExchangeRate = 7.3
+	t.Cleanup(func() { operation_setting.USDExchangeRate = savedRate })
 
 	quota, total, count, err := rootWalletQuotaFromChannelBalances([]model.Channel{
 		{Balance: 10.25},
@@ -153,7 +157,8 @@ func TestRootWalletQuotaFromChannelBalances(t *testing.T) {
 	require.NoError(t, err)
 	assert.InDelta(t, 16, total, 1e-9)
 	assert.Equal(t, 2, count)
-	assert.Equal(t, 8_000_000, quota)
+	// 16 CNY / 7.3 CNY per USD * 500000 quota per USD, rounded to an integer.
+	assert.Equal(t, 1_095_890, quota)
 
 	_, _, _, err = rootWalletQuotaFromChannelBalances([]model.Channel{{Balance: -1}})
 	require.EqualError(t, err, "no valid channel balance available")
@@ -166,6 +171,9 @@ func TestSyncRootWalletFromChannelBalance(t *testing.T) {
 	savedQuotaPerUnit := common.QuotaPerUnit
 	common.QuotaPerUnit = 500000
 	t.Cleanup(func() { common.QuotaPerUnit = savedQuotaPerUnit })
+	savedRate := operation_setting.USDExchangeRate
+	operation_setting.USDExchangeRate = 7.3
+	t.Cleanup(func() { operation_setting.USDExchangeRate = savedRate })
 	savedRedisEnabled := common.RedisEnabled
 	common.RedisEnabled = false
 	t.Cleanup(func() { common.RedisEnabled = savedRedisEnabled })
@@ -203,22 +211,25 @@ func TestSyncRootWalletFromChannelBalance(t *testing.T) {
 	require.Equal(t, http.StatusOK, recorder.Code)
 	var updated model.User
 	require.NoError(t, model.DB.First(&updated, root.Id).Error)
-	assert.Equal(t, 8_000_000, updated.Quota)
+	assert.Equal(t, 1_095_890, updated.Quota)
 	assert.Contains(t, recorder.Body.String(), `"channel_count":2`)
 	assert.Contains(t, recorder.Body.String(), `"total_balance":16`)
 }
 
 func TestUpdateChannelNewAPIBalanceUsesTheSmallerRemainingQuota(t *testing.T) {
+	savedRate := operation_setting.USDExchangeRate
+	operation_setting.USDExchangeRate = 7.3
+	t.Cleanup(func() { operation_setting.USDExchangeRate = savedRate })
 	for _, tc := range []struct {
 		name    string
 		usage   string
 		want    float64
 		wantErr string
 	}{
-		{name: "user quota below the key quota", usage: `{"code":true,"data":{"total_available":2000000,"unlimited_quota":false,"user_quota":{"total_available":500000}}}`, want: 0.5},
-		{name: "key quota below the user quota", usage: `{"code":true,"data":{"total_available":500000,"unlimited_quota":false,"user_quota":{"total_available":2000000}}}`, want: 0.5},
-		{name: "unlimited key uses the user quota", usage: `{"code":true,"data":{"total_available":0,"unlimited_quota":true,"user_quota":{"total_available":3000000}}}`, want: 3},
-		{name: "key quota alone without user quota", usage: `{"code":true,"data":{"total_available":1500000,"unlimited_quota":false}}`, want: 1.5},
+		{name: "user quota below the key quota", usage: `{"code":true,"data":{"total_available":2000000,"unlimited_quota":false,"user_quota":{"total_available":500000}}}`, want: 3.65},
+		{name: "key quota below the user quota", usage: `{"code":true,"data":{"total_available":500000,"unlimited_quota":false,"user_quota":{"total_available":2000000}}}`, want: 3.65},
+		{name: "unlimited key uses the user quota", usage: `{"code":true,"data":{"total_available":0,"unlimited_quota":true,"user_quota":{"total_available":3000000}}}`, want: 21.9},
+		{name: "key quota alone without user quota", usage: `{"code":true,"data":{"total_available":1500000,"unlimited_quota":false}}`, want: 10.95},
 		{name: "unlimited key without user quota", usage: `{"code":true,"data":{"total_available":0,"unlimited_quota":true}}`, wantErr: "Allow querying user quota"},
 		{name: "upstream rejects the key", usage: `{"success":false,"message":"invalid token"}`, wantErr: "invalid token"},
 	} {

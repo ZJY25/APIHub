@@ -84,6 +84,7 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
   const avatarFallback = getUserAvatarFallback(avatarName)
   const avatarFallbackStyle = getUserAvatarStyle(avatarName)
   const roleLabel = getRoleLabel(profile.role)
+  const inheritsDepartmentBalance = profile.allocation_mode === 'inherit'
   const stats: {
     label: string
     value: string
@@ -93,7 +94,9 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
   }[] = [
     {
       label: t('Current Balance'),
-      value: formatQuota(profile.quota),
+      value: inheritsDepartmentBalance
+        ? t('Inherits department balance')
+        : formatQuota(profile.quota),
       description: t('Remaining quota'),
       icon: WalletCards,
       tone: 'success',
@@ -150,12 +153,6 @@ export function ProfileHeader({ profile, loading }: ProfileHeaderProps) {
                 <>
                   <span>•</span>
                   <span className='truncate'>{profile.email}</span>
-                </>
-              )}
-              {profile.group && (
-                <>
-                  <span>•</span>
-                  <span className='truncate'>{profile.group}</span>
                 </>
               )}
             </div>

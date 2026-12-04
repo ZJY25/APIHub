@@ -192,7 +192,7 @@ func TestOaiResponsesStreamHandlerCompletionLifecycle(t *testing.T) {
 			require.NotNil(t, info.StreamStatus)
 			assert.Equal(t, tc.wantEnd, info.StreamStatus.EndReason)
 			assert.Equal(t, tc.responseStatus, info.StreamStatus.ResponseOutcome())
-			log := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 1, 0, 1).Snapshot()["stream_status"].(map[string]any)
+			log := service.GenerateTextOtherInfo(c, info, 1, 1, 1, 0, 1).Snapshot()["stream_status"].(map[string]any)
 			assert.Equal(t, tc.wantError, log["status"] == "error")
 			if tc.responseStatus != "" {
 				assert.Equal(t, 7, usage.PromptTokens)

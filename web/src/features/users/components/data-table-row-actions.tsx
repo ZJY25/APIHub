@@ -22,12 +22,11 @@ import {
   Trash2,
   Power,
   PowerOff,
-  ArrowUp,
-  ArrowDown,
   KeyRound,
   ShieldAlert,
   Link2,
   Building2,
+  RotateCcw,
 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -52,7 +51,7 @@ import { handleServerError } from '@/lib/handle-server-error'
 import { AuthOperationError } from '@/lib/secure-verification'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { manageUser, resetUserPasskey, resetUserTwoFA } from '../api'
+import { manageUser, resetUserPasskey, resetUserTwoFA, resetUserUsage } from '../api'
 import {
   USER_STATUS,
   USER_ROLE,
@@ -65,11 +64,11 @@ import { UserBindingDialog } from './dialogs/user-binding-dialog'
 import { UserOrganizationDialog } from './dialogs/user-organization-dialog'
 import { useUsers } from './users-provider'
 
-const MANAGE_ACTION_TITLES: Record<AdminUserManageAction, string> = {
+type UserStatusAction = Extract<AdminUserManageAction, 'disable' | 'enable'>
+
+const MANAGE_ACTION_TITLES: Record<UserStatusAction, string> = {
   disable: 'Verify to disable user',
   enable: 'Verify to enable user',
-  promote: 'Verify to promote user',
-  demote: 'Verify to demote user',
 }
 
 interface DataTableRowActionsProps {
@@ -93,6 +92,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
   } = useUsers()
   const [resetPasskeyOpen, setResetPasskeyOpen] = useState(false)
   const [resetTwoFAOpen, setResetTwoFAOpen] = useState(false)
+  const [resetUsageOpen, setResetUsageOpen] = useState(false)
   const [bindingDialogOpen, setBindingDialogOpen] = useState(false)
   const [organizationDialogOpen, setOrganizationDialogOpen] = useState(false)
 
@@ -106,7 +106,7 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
     setOpen('delete')
   }
 
-  const handleManage = async (action: AdminUserManageAction) => {
+  const handleManage = async (action: UserStatusAction) => {
     try {
       const proof = await requestVerification({
         scope: 'admin.user.manage',
@@ -191,8 +191,26 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
     }
   }
 
+  const handleResetUsage = async () => {
+    try {
+      const result = await resetUserUsage([user.id])
+      if (result.success) {
+        toast.success(t('Usage reset successfully'))
+        triggerRefresh()
+      } else {
+        handleServerError(result, t('Failed to reset usage'))
+      }
+    } catch (error) {
+      handleServerError(
+        AuthOperationError.from(error),
+        t(ERROR_MESSAGES.UNEXPECTED)
+      )
+    } finally {
+      setResetUsageOpen(false)
+    }
+  }
+
   const isDisabled = user.status === USER_STATUS.DISABLED
-  const isAdmin = user.role >= USER_ROLE.ADMIN
   const isRoot = user.role === USER_ROLE.ROOT
 
   if (isUserDeleted(user) || (!canManage && !canWrite)) {
@@ -249,24 +267,6 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
       >
         {statusMenuItem}
 
-        {canWrite && isAdmin && !isRoot && (
-          <DropdownMenuItem onClick={() => handleManage('demote')}>
-            {t('Demote')}
-            <DropdownMenuShortcut>
-              <ArrowDown size={16} />
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
-        )}
-
-        {canWrite && !isAdmin && (
-          <DropdownMenuItem onClick={() => handleManage('promote')}>
-            {t('Promote')}
-            <DropdownMenuShortcut>
-              <ArrowUp size={16} />
-            </DropdownMenuShortcut>
-          </DropdownMenuItem>
-        )}
-
         {canManage ? (
           <DropdownMenuItem
             onSelect={(event) => {
@@ -296,6 +296,20 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         ) : null}
 
         {canManage ? <DropdownMenuSeparator /> : null}
+
+        {canManage ? (
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault()
+              setResetUsageOpen(true)
+            }}
+          >
+            {t('Reset Usage')}
+            <DropdownMenuShortcut>
+              <RotateCcw size={16} />
+            </DropdownMenuShortcut>
+          </DropdownMenuItem>
+        ) : null}
 
         {canManage ? (
           <DropdownMenuItem
@@ -365,6 +379,18 @@ export function DataTableRowActions({ row }: DataTableRowActionsProps) {
         )}
         confirmText={t('Reset 2FA')}
         handleConfirm={handleResetTwoFA}
+      />
+
+      <ConfirmDialog
+        open={resetUsageOpen && !verificationActive}
+        onOpenChange={setResetUsageOpen}
+        title={t('Reset Usage')}
+        desc={t(
+          'Reset accumulated usage for {{username}}? Usage logs are kept, so the user can still review their history.',
+          { username: user.username }
+        )}
+        confirmText={t('Reset Usage')}
+        handleConfirm={handleResetUsage}
       />
 
       <UserOrganizationDialog

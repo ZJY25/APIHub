@@ -143,7 +143,7 @@ beforeEach(() => {
     response_time: 0,
     balance_updated_time: 0,
     models: 'custom-model',
-    group: 'default',
+    department_ids: [],
     base_url: 'https://saved.example',
   })
   client = new QueryClient({
@@ -181,8 +181,13 @@ beforeEach(() => {
         },
       }
     }
-    if (url === '/api/group/') {
-      return { data: { success: true, data: ['default', 'premium'] } }
+    if (url === '/api/organization/') {
+      return {
+        data: {
+          success: true,
+          data: [{ id: 7, name: 'Platform' }],
+        },
+      }
     }
     if (url === '/api/prefill_group') {
       return { data: { success: true, data: [] } }
@@ -455,7 +460,7 @@ test('selecting a plugin opens a prefilled channel and creates its explicit bind
       key: 'channel-secret',
       models: 'video-a-1',
       base_url: 'https://a.example',
-      group: 'default',
+      department_ids: [],
     },
   })
   expect(
@@ -468,6 +473,29 @@ test('selecting a plugin opens a prefilled channel and creates its explicit bind
   await user.click(screen.getByRole('button', { name: 'Open channel' }))
   await user.click(await screen.findByRole('option', { name: /Video A/ }))
   expect(screen.getByLabelText('API Key *')).toHaveValue('')
+})
+
+test('a channel binds its departments from the organization tree', async () => {
+  const post = vi
+    .spyOn(api, 'post')
+    .mockResolvedValue({ data: { success: true } })
+  const user = userEvent.setup()
+  render(<ConfigurationHarness />)
+  await user.click(await screen.findByRole('option', { name: /Video A/ }))
+
+  const departmentInput = await screen.findByLabelText('Select departments...')
+  await user.click(departmentInput)
+  await user.click(await screen.findByRole('option', { name: 'Platform' }))
+  await user.keyboard('{Escape}')
+
+  fireEvent.change(screen.getByLabelText('API Key *'), {
+    target: { value: 'channel-secret' },
+  })
+  await user.click(screen.getByRole('button', { name: 'Create Channel' }))
+  await waitFor(() => expect(post).toHaveBeenCalled())
+  expect(post.mock.calls[0][1]).toMatchObject({
+    channel: { department_ids: [7] },
+  })
 })
 
 test('changing plugins preserves credentials and custom settings while applying existing model and address rules', async () => {
@@ -1378,7 +1406,7 @@ test('editing opens the shared configuration and omits an unchanged key on updat
     response_time: 0,
     balance_updated_time: 0,
     models: 'custom-model',
-    group: 'default',
+    department_ids: [],
   })
   const originalGet = vi.mocked(api.get).getMockImplementation()
   vi.mocked(api.get).mockImplementation(async (url, config) => {

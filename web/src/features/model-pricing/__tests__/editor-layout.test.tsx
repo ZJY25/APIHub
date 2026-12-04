@@ -89,26 +89,40 @@ it.each(['none', 'standard', 'claude_ttl', 'openai_ttl'] as const)(
       .getState()
       .auth.setUser({ id: '1', username: 'administrator', role: 100 })
     usePricingPreferencesStore.setState({ currency: 'USD' })
-    vi.spyOn(api, 'get').mockImplementation(async (url) => ({
-      data: {
-        success: true,
-        data:
-          url === '/api/option/model_pricing'
-            ? {
-                entries: [
-                  {
-                    model_name: 'gpt-4o-custom',
-                    version: 'v1',
-                    configured,
-                    effective,
-                    cache_write_mode: cacheWriteMode,
-                  },
-                ],
-              }
-            : [],
-        vendors: [],
-      },
-    }))
+    vi.spyOn(api, 'get').mockImplementation(async (url) => {
+      if (url === '/api/status') {
+        return {
+          data: {
+            success: true,
+            data: {
+              quota_display_type: 'USD',
+              usd_exchange_rate: 1,
+              quota_per_unit: 500000,
+            },
+          },
+        }
+      }
+      return {
+        data: {
+          success: true,
+          data:
+            url === '/api/option/model_pricing'
+              ? {
+                  entries: [
+                    {
+                      model_name: 'gpt-4o-custom',
+                      version: 'v1',
+                      configured,
+                      effective,
+                      cache_write_mode: cacheWriteMode,
+                    },
+                  ],
+                }
+              : [],
+          vendors: [],
+        },
+      }
+    })
     vi.spyOn(api, 'post').mockResolvedValue({
       data: {
         success: true,
@@ -180,12 +194,6 @@ it.each(['none', 'standard', 'claude_ttl', 'openai_ttl'] as const)(
         }
       }
     }
-    expect(
-      screen.getByRole('textbox', { name: 'Completion price' })
-    ).toBeDisabled()
-    expect(
-      screen.getByRole('textbox', { name: 'Cache read price' })
-    ).toBeDisabled()
   }
 )
 
@@ -256,7 +264,6 @@ it('keeps the preview expanded and the save action outside the scrolling embedde
   expect(
     screen.queryByRole('textbox', { name: 'Model name' })
   ).not.toBeInTheDocument()
-  expect(screen.getAllByText(/USD price per 1M tokens\./)).toHaveLength(1)
 })
 
 it('retains the model identity and heading when the editor is used standalone', () => {
@@ -270,41 +277,12 @@ it('retains the model identity and heading when the editor is used standalone', 
   expect(screen.getByRole('textbox', { name: 'Model name' })).toBeDisabled()
 })
 
-it('updates the preview for explicit zero and disabled prices and explains dependent audio controls', async () => {
-  renderEditor(true)
-  const user = userEvent.setup()
-  const preview = screen.getByRole('complementary', { name: 'Preview' })
-  const cache = screen.getByRole('textbox', { name: 'Cache read price' })
-  await user.clear(cache)
-  await user.type(cache, '0')
-  expect(await within(preview).findByText('$0')).toBeVisible()
-  await user.click(screen.getByRole('switch', { name: 'Cache read price' }))
-  expect(cache).toBeDisabled()
-  expect(within(preview).queryByText('$0')).not.toBeInTheDocument()
-  await waitFor(() =>
-    expect(
-      within(preview).queryByText('Cache read price')
-    ).not.toBeInTheDocument()
-  )
-  const audio = screen.getByRole('switch', { name: 'Audio output price' })
-  expect(audio).toHaveAttribute('aria-disabled', 'true')
-  expect(audio).toHaveAccessibleDescription(
-    'Audio output price requires an audio input price.'
-  )
-  await user.click(screen.getByRole('switch', { name: 'Audio input price' }))
-  await user.type(
-    screen.getByRole('textbox', { name: 'Audio input price' }),
-    '1'
-  )
-  expect(audio).not.toHaveAttribute('aria-disabled', 'true')
-})
-
 function PricingFormFixture(props: {
   variant: 'default' | 'unset'
   onSave: () => Promise<void>
 }) {
   const values = {
-    ModelPrice: props.variant === 'default' ? '{"example-model":0.1}' : '{}',
+    ModelPrice: '{}',
     ModelRatio: '{}',
     CacheRatio: '{}',
     CreateCacheRatio: '{}',
@@ -312,8 +290,12 @@ function PricingFormFixture(props: {
     ImageRatio: '{}',
     AudioRatio: '{}',
     AudioCompletionRatio: '{}',
-    BillingMode: '{}',
-    BillingExpr: '{}',
+    BillingMode:
+      props.variant === 'default' ? '{"example-model":"tiered_expr"}' : '{}',
+    BillingExpr:
+      props.variant === 'default'
+        ? '{"example-model":"tier(\\"base\\", p * 2 + c * 4)"}'
+        : '{}',
     PluginBillingExpr: '{}',
     ExposeRatioEnabled: false,
   }
@@ -404,12 +386,6 @@ it.each(['default', 'unset'] as const)(
       ).not.toBeInTheDocument()
     }
     await user.click(await screen.findByRole('button', { name: 'Edit' }))
-    await user.click(
-      screen.getByRole('tab', { name: 'Per-request (deprecated)' })
-    )
-    const price = screen.getByRole('textbox', { name: 'Fixed price' })
-    await user.clear(price)
-    await user.type(price, '0.25')
     const region = screen.getByRole('region', { name: 'Edit model pricing' })
     const button = screen.getByRole('button', { name: 'Save model prices' })
     expect(region).not.toContainElement(button)

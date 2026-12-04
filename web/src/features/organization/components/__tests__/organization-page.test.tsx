@@ -159,6 +159,29 @@ describe('OrganizationPage', () => {
     expect(screen.queryByText('7')).not.toBeInTheDocument()
   })
 
+  it('separates the user workspace and organization structure into tabs', async () => {
+    const user = userEvent.setup()
+    await renderOrganization()
+
+    expect(screen.getByRole('tab', { name: 'Users' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('tab', { name: 'Organization Structure' })
+    ).toBeInTheDocument()
+
+    await user.click(
+      screen.getByRole('tab', { name: 'Organization Structure' })
+    )
+    expect(await screen.findByText('Departments')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Add User' })
+    ).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: 'Users' }))
+    expect(
+      await screen.findByRole('button', { name: 'Add User' })
+    ).toBeInTheDocument()
+  })
+
   it('filters the user table to the department selected in the tree', async () => {
     const user = userEvent.setup()
     const { get, router } = await renderOrganization()

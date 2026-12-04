@@ -36,12 +36,14 @@ type Channel struct {
 	ResponseTime       int     `json:"response_time"` // in milliseconds
 	BaseURL            *string `json:"base_url" gorm:"column:base_url;default:''"`
 	Other              string  `json:"other"`
-	Balance            float64 `json:"balance"` // in USD
+	Balance            float64 `json:"balance"` // in CNY
 	BalanceUpdatedTime int64   `json:"balance_updated_time" gorm:"bigint"`
 	Models             string  `json:"models"`
-	Group              string  `json:"group" gorm:"type:varchar(64);default:'default'"`
-	UsedQuota          int64   `json:"used_quota" gorm:"bigint;default:0"`
-	ModelMapping       *string `json:"model_mapping" gorm:"type:text"`
+	// DepartmentIds are the departments allowed to route through this channel.
+	// An empty list makes the channel public. Stored in channel_departments.
+	DepartmentIds []int   `json:"department_ids" gorm:"-"`
+	UsedQuota     int64   `json:"used_quota" gorm:"bigint;default:0"`
+	ModelMapping  *string `json:"model_mapping" gorm:"type:text"`
 	//MaxInputTokens     *int    `json:"max_input_tokens" gorm:"default:0"`
 	StatusCodeMapping *string `json:"status_code_mapping" gorm:"type:varchar(1024);default:''"`
 	Priority          *int64  `json:"priority" gorm:"bigint;default:0"`
@@ -59,6 +61,51 @@ type Channel struct {
 
 	// cache info
 	Keys []string `json:"-" gorm:"-"`
+
+	// plainKeySnapshot carries the plaintext credential between BeforeSave and
+	// AfterSave so the in-memory channel keeps talking to upstream in plaintext
+	// while the stored row stays encrypted.
+	plainKeySnapshot string
+}
+
+// BeforeSave encrypts the upstream credential at rest. Values that already carry
+// the encryption prefix are left untouched so repeated saves never double-encrypt.
+func (channel *Channel) BeforeSave(*gorm.DB) error {
+	if channel.Key == "" || common.IsEncryptedStoredSecret(channel.Key) {
+		return nil
+	}
+	encrypted, err := common.EncryptStoredSecret(channel.Key)
+	if err != nil {
+		return err
+	}
+	channel.plainKeySnapshot = channel.Key
+	channel.Key = encrypted
+	return nil
+}
+
+// AfterSave restores the plaintext key in memory; callers keep using channel.Key
+// for upstream requests after a write.
+func (channel *Channel) AfterSave(*gorm.DB) error {
+	if channel.plainKeySnapshot != "" {
+		channel.Key = channel.plainKeySnapshot
+		channel.plainKeySnapshot = ""
+	}
+	return nil
+}
+
+// AfterFind decrypts the stored credential so every reader keeps seeing
+// plaintext. A row that cannot be decrypted fails the read instead of silently
+// sending ciphertext to an upstream provider.
+func (channel *Channel) AfterFind(*gorm.DB) error {
+	if channel.Key == "" || !common.IsEncryptedStoredSecret(channel.Key) {
+		return nil
+	}
+	plain, err := common.DecryptStoredSecret(channel.Key)
+	if err != nil {
+		return fmt.Errorf("failed to decrypt key of channel %d: %w", channel.Id, err)
+	}
+	channel.Key = plain
+	return nil
 }
 
 const ChannelStatusReasonAllKeysDisabled = "All keys are disabled"
@@ -136,38 +183,6 @@ func resolveChannelSortOptions(idSort bool, sortOptions []ChannelSortOptions) Ch
 	options := sortOptions[0]
 	options.IDSort = options.IDSort || idSort
 	return options
-}
-
-func NormalizeChannelGroupFilter(group string) string {
-	group = strings.TrimSpace(group)
-	if group == "" || strings.EqualFold(group, "all") || strings.EqualFold(group, "null") {
-		return ""
-	}
-	return group
-}
-
-func channelGroupFilterCondition() string {
-	if common.UsingMainDatabase(common.DatabaseTypeMySQL) {
-		return `CONCAT(',', ` + commonGroupCol + `, ',') LIKE ? ESCAPE '!'`
-	}
-	return `(',' || ` + commonGroupCol + ` || ',') LIKE ? ESCAPE '!'`
-}
-
-func channelGroupFilterPattern(group string) string {
-	group = strings.NewReplacer(
-		"!", "!!",
-		"%", "!%",
-		"_", "!_",
-	).Replace(group)
-	return "%," + group + ",%"
-}
-
-func ApplyChannelGroupFilter(query *gorm.DB, group string) *gorm.DB {
-	group = NormalizeChannelGroupFilter(group)
-	if group == "" {
-		return query
-	}
-	return query.Where(channelGroupFilterCondition(), channelGroupFilterPattern(group))
 }
 
 // Value implements driver.Valuer interface
@@ -307,17 +322,6 @@ func (channel *Channel) GetModels() []string {
 	return strings.Split(strings.Trim(channel.Models, ","), ",")
 }
 
-func (channel *Channel) GetGroups() []string {
-	if channel.Group == "" {
-		return []string{}
-	}
-	groups := strings.Split(strings.Trim(channel.Group, ","), ",")
-	for i, group := range groups {
-		groups[i] = strings.TrimSpace(group)
-	}
-	return groups
-}
-
 func (channel *Channel) GetOtherInfo() map[string]any {
 	otherInfo := make(map[string]any)
 	if channel.OtherInfo != "" {
@@ -386,7 +390,11 @@ func GetAllChannels(startIdx int, num int, selectAll bool, idSort bool, sortOpti
 	} else {
 		err = order.Apply(DB).Limit(num).Offset(startIdx).Omit("key").Find(&channels).Error
 	}
-	return channels, err
+	if err != nil {
+		return nil, err
+	}
+	FillChannelDepartmentIds(channels)
+	return channels, nil
 }
 
 func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
@@ -396,11 +404,14 @@ func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...Ch
 	if !selectAll {
 		query = query.Omit("key")
 	}
-	err := query.Find(&channels).Error
-	return channels, err
+	if err := query.Find(&channels).Error; err != nil {
+		return nil, err
+	}
+	FillChannelDepartmentIds(channels)
+	return channels, nil
 }
 
-func SearchChannels(keyword string, group string, model string, idSort bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
+func SearchChannels(keyword string, model string, idSort bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
 	var channels []*Channel
 	modelsCol := "`models`"
 
@@ -423,13 +434,14 @@ func SearchChannels(keyword string, group string, model string, idSort bool, sor
 	// 构造WHERE子句
 	whereClause := "(id = ? OR name LIKE ? OR " + commonKeyCol + " = ? OR " + baseURLCol + " LIKE ?) AND " + modelsCol + " LIKE ?"
 	args := []any{common.String2Int(keyword), "%" + keyword + "%", keyword, "%" + keyword + "%", "%" + model + "%"}
-	baseQuery = ApplyChannelGroupFilter(baseQuery.Where(whereClause, args...), group)
+	baseQuery = baseQuery.Where(whereClause, args...)
 
 	// 执行查询
 	err := order.Apply(baseQuery).Find(&channels).Error
 	if err != nil {
 		return nil, err
 	}
+	FillChannelDepartmentIds(channels)
 	return channels, nil
 }
 
@@ -476,6 +488,10 @@ func BatchInsertChannels(channels []Channel) error {
 			return err
 		}
 		for _, channel_ := range chunk {
+			if err := channel_.SaveChannelDepartments(tx); err != nil {
+				tx.Rollback()
+				return err
+			}
 			if err := channel_.AddAbilities(tx); err != nil {
 				tx.Rollback()
 				return err
@@ -503,6 +519,10 @@ func BatchDeleteChannels(ids []int) (int64, error) {
 		}
 		deletedCount += result.RowsAffected
 		if err := tx.Where("channel_id in (?)", chunk).Delete(&Ability{}).Error; err != nil {
+			tx.Rollback()
+			return 0, err
+		}
+		if err := deleteChannelDepartmentsByChannelIds(tx, chunk); err != nil {
 			tx.Rollback()
 			return 0, err
 		}
@@ -553,13 +573,13 @@ func (channel *Channel) GetStatusCodeMapping() string {
 }
 
 func (channel *Channel) Insert() error {
-	var err error
-	err = DB.Create(channel).Error
-	if err != nil {
+	if err := DB.Create(channel).Error; err != nil {
 		return err
 	}
-	err = channel.AddAbilities(nil)
-	return err
+	if err := channel.SaveChannelDepartments(nil); err != nil {
+		return err
+	}
+	return channel.AddAbilities(nil)
 }
 
 func (channel *Channel) Update() error {
@@ -607,6 +627,9 @@ func (channel *Channel) Update() error {
 		return err
 	}
 	DB.Model(channel).First(channel, "id = ?", channel.Id)
+	if err = channel.SaveChannelDepartments(nil); err != nil {
+		return err
+	}
 	err = channel.UpdateAbilities(nil)
 	return err
 }
@@ -643,6 +666,9 @@ func (channel *Channel) Delete() error {
 	var err error
 	err = DB.Delete(channel).Error
 	if err != nil {
+		return err
+	}
+	if err = deleteChannelDepartmentsByChannelIds(DB, []int{channel.Id}); err != nil {
 		return err
 	}
 	err = channel.DeleteAbilities()
@@ -862,7 +888,7 @@ func DisableChannelByTag(tag string) error {
 	return err
 }
 
-func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *string, group *string, priority *int64, weight *uint, paramOverride *string, headerOverride *string) error {
+func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *string, priority *int64, weight *uint, paramOverride *string, headerOverride *string) error {
 	updateData := Channel{}
 	shouldReCreateAbilities := false
 	updatedTag := tag
@@ -877,10 +903,6 @@ func EditChannelByTag(tag string, newTag *string, modelMapping *string, models *
 	if models != nil && *models != "" {
 		shouldReCreateAbilities = true
 		updateData.Models = *models
-	}
-	if group != nil && *group != "" {
-		shouldReCreateAbilities = true
-		updateData.Group = *group
 	}
 	if priority != nil {
 		updateData.Priority = priority
@@ -959,7 +981,7 @@ func GetPaginatedChannelTags(query *gorm.DB, offset int, limit int) ([]*string, 
 	return tags, err
 }
 
-func SearchTags(keyword string, group string, model string, idSort bool) ([]*string, error) {
+func SearchTags(keyword string, model string, idSort bool) ([]*string, error) {
 	var tags []*string
 	modelsCol := "`models`"
 
@@ -985,7 +1007,7 @@ func SearchTags(keyword string, group string, model string, idSort bool) ([]*str
 	// 构造WHERE子句
 	whereClause := "(id = ? OR name LIKE ? OR " + commonKeyCol + " = ? OR " + baseURLCol + " LIKE ?) AND " + modelsCol + " LIKE ?"
 	args := []any{common.String2Int(keyword), "%" + keyword + "%", keyword, "%" + keyword + "%", "%" + model + "%"}
-	baseQuery = ApplyChannelGroupFilter(baseQuery.Where(whereClause, args...), group)
+	baseQuery = baseQuery.Where(whereClause, args...)
 
 	subQuery := baseQuery.
 		Select("tag").

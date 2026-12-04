@@ -284,7 +284,7 @@ export function ModelMutateDrawer(props: {
                 disabled={!hasModelName}
                 className='h-auto min-w-0 whitespace-normal'
               >
-                {t('Channels and groups')}
+                {t('Channels')}
               </TabsTrigger>
             </TabsList>
           </Tabs>

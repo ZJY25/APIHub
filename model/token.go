@@ -12,58 +12,80 @@ import (
 )
 
 type Token struct {
-	Id                 int    `json:"id"`
-	UserId             int    `json:"user_id,string" gorm:"type:bigint;index"`
-	Key                string `json:"key" gorm:"type:varchar(128);uniqueIndex"`
-	Status             int    `json:"status" gorm:"default:1"`
-	Name               string `json:"name" gorm:"index" `
-	CreatedTime        int64  `json:"created_time" gorm:"bigint"`
-	AccessedTime       int64  `json:"accessed_time" gorm:"bigint"`
-	ExpiredTime        int64  `json:"expired_time" gorm:"bigint;default:-1"` // -1 means never expired
-	RemainQuota        int    `json:"remain_quota" gorm:"default:0"`
-	UnlimitedQuota     bool   `json:"unlimited_quota"`
-	ModelLimitsEnabled bool   `json:"model_limits_enabled"`
-	ModelLimits        string `json:"model_limits" gorm:"type:text"`
-	// ProjectId is the organization project this key bills and authorizes
-	// against. 0 means a personal key outside any project.
-	ProjectId int `json:"project_id" gorm:"type:int;default:0;index"`
+	Id     int    `json:"id"`
+	UserId int    `json:"user_id,string" gorm:"type:bigint;index"`
+	Key    string `json:"key" gorm:"type:varchar(255);uniqueIndex"`
+	// KeyHash is the keyed hash of the plaintext key and is the only form used
+	// for lookups. It stays NULL only until the startup migration converts a
+	// legacy row.
+	KeyHash            *string `json:"-" gorm:"type:varchar(64);uniqueIndex"`
+	Status             int     `json:"status" gorm:"default:1"`
+	Name               string  `json:"name" gorm:"index" `
+	CreatedTime        int64   `json:"created_time" gorm:"bigint"`
+	AccessedTime       int64   `json:"accessed_time" gorm:"bigint"`
+	ExpiredTime        int64   `json:"expired_time" gorm:"bigint;default:-1"` // -1 means never expired
+	RemainQuota        int     `json:"remain_quota" gorm:"default:0"`
+	UnlimitedQuota     bool    `json:"unlimited_quota"`
+	ModelLimitsEnabled bool    `json:"model_limits_enabled"`
+	ModelLimits        string  `json:"model_limits" gorm:"type:text"`
 	// OrgVersion is the organization policy version compiled into this key at
 	// issue time. The policy gate compares it with the live version.
 	OrgVersion int64 `json:"org_version" gorm:"type:bigint;default:0"`
 	// ModelWhitelist is the JSON snapshot of allowed models compiled from the
-	// team and project permissions when the key was issued.
-	ModelWhitelist  string         `json:"-" gorm:"type:text"`
-	AllowIps        *string        `json:"allow_ips" gorm:"default:''"`
-	UsedQuota       int            `json:"used_quota" gorm:"default:0"` // used quota
-	Group           string         `json:"group" gorm:"default:''"`
-	CrossGroupRetry bool           `json:"cross_group_retry"` // 跨分组重试，仅auto分组有效
-	AutoGroups      string         `json:"-" gorm:"type:text"`
-	DeletedAt       gorm.DeletedAt `gorm:"index"`
+	// team permissions when the key was issued.
+	ModelWhitelist string         `json:"-" gorm:"type:text"`
+	AllowIps       *string        `json:"allow_ips" gorm:"default:''"`
+	UsedQuota      int            `json:"used_quota" gorm:"default:0"` // used quota
+	DeletedAt      gorm.DeletedAt `gorm:"index"`
 	// 允许用此令牌查询所属用户的额度；新建令牌默认开启，已有令牌升级后保持关闭
 	AllowUserQuotaQuery bool `json:"allow_user_quota_query"`
+
+	// plainKeySnapshot carries the plaintext key between BeforeSave and AfterSave
+	// so the in-memory token keeps its plaintext key while the stored row stays
+	// encrypted.
+	plainKeySnapshot string
 }
 
-func (token *Token) GetAutoGroups() ([]string, error) {
-	if token.AutoGroups == "" {
-		return nil, nil
-	}
-	var groups []string
-	if err := common.UnmarshalJsonStr(token.AutoGroups, &groups); err != nil {
-		return nil, err
-	}
-	return groups, nil
-}
-
-func (token *Token) SetAutoGroups(groups []string) error {
-	if len(groups) == 0 {
-		token.AutoGroups = ""
+// BeforeSave encrypts the token key at rest and refreshes its lookup hash.
+// Values that already carry the encryption prefix are left untouched so repeated
+// saves never double-encrypt.
+func (token *Token) BeforeSave(*gorm.DB) error {
+	if token.Key == "" || common.IsEncryptedStoredSecret(token.Key) {
 		return nil
 	}
-	data, err := common.Marshal(groups)
+	encrypted, err := common.EncryptStoredSecret(token.Key)
 	if err != nil {
 		return err
 	}
-	token.AutoGroups = string(data)
+	hash := common.GenerateHMAC(token.Key)
+	token.plainKeySnapshot = token.Key
+	token.Key = encrypted
+	token.KeyHash = &hash
+	return nil
+}
+
+// AfterSave restores the plaintext key in memory; callers keep using token.Key
+// for cache keys and quota operations after a write.
+func (token *Token) AfterSave(*gorm.DB) error {
+	if token.plainKeySnapshot != "" {
+		token.Key = token.plainKeySnapshot
+		token.plainKeySnapshot = ""
+	}
+	return nil
+}
+
+// AfterFind decrypts the stored key so every reader keeps seeing plaintext. A
+// row that cannot be decrypted fails the read instead of authenticating a
+// ciphertext value.
+func (token *Token) AfterFind(*gorm.DB) error {
+	if token.Key == "" || !common.IsEncryptedStoredSecret(token.Key) {
+		return nil
+	}
+	plain, err := common.DecryptStoredSecret(token.Key)
+	if err != nil {
+		return fmt.Errorf("failed to decrypt key of token %d: %w", token.Id, err)
+	}
+	token.Key = plain
 	return nil
 }
 
@@ -178,12 +200,15 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 
 	if token != "" {
 		token = strings.TrimPrefix(token, "sk-")
+		// 密钥列已加密且不可用 LIKE 检索，只能按完整 key 精确匹配。
+		if strings.Contains(token, "%") {
+			return nil, 0, common.NewMessage("Token key search supports exact matches only")
+		}
 	}
 
 	// 超量用户（令牌数超过上限）只允许精确搜索，禁止模糊搜索
 	maxTokens := operation_setting.GetMaxUserTokens()
-	hasFuzzy := strings.Contains(keyword, "%") || strings.Contains(token, "%")
-	if hasFuzzy {
+	if strings.Contains(keyword, "%") {
 		count, err := CountUserTokens(userId)
 		if err != nil {
 			common.SysLog(common.LogText("failed to count user tokens: %s", err.Error()))
@@ -205,11 +230,7 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 		baseQuery = baseQuery.Where("name LIKE ? ESCAPE '!'", keywordPattern)
 	}
 	if token != "" {
-		tokenPattern, err := sanitizeLikePattern(token)
-		if err != nil {
-			return nil, 0, err
-		}
-		baseQuery = baseQuery.Where(commonKeyCol+" LIKE ? ESCAPE '!'", tokenPattern)
+		baseQuery = baseQuery.Where("key_hash = ?", common.GenerateHMAC(token))
 	}
 
 	// 先查匹配总数（用于分页，受 maxTokens 上限保护，避免全表 COUNT）
@@ -298,7 +319,7 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 		// Don't return error - fall through to DB
 	}
 	token = &Token{}
-	if err = DB.Where(commonKeyCol+" = ?", key).First(token).Error; err != nil {
+	if err = DB.Where("key_hash = ?", common.GenerateHMAC(key)).First(token).Error; err != nil {
 		return nil, err
 	}
 	if common.RedisEnabled {
@@ -324,7 +345,7 @@ func (token *Token) Update() (err error) {
 		common.SysLog(common.LogText("failed to invalidate token cache before update: %s", cacheErr.Error()))
 	}
 	return DB.Model(token).Select("name", "status", "expired_time", "remain_quota", "unlimited_quota",
-		"model_limits_enabled", "model_limits", "allow_ips", "group", "cross_group_retry", "auto_groups",
+		"model_limits_enabled", "model_limits", "allow_ips",
 		"allow_user_quota_query", "project_id", "org_version", "model_whitelist").Updates(token).Error
 }
 

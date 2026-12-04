@@ -39,6 +39,14 @@ export type UpdateOptionResponse = {
   message: string
 }
 
+export type SyncExchangeRateResponse = {
+  success: boolean
+  message: string
+  data?: {
+    usd_exchange_rate: number
+  }
+}
+
 export interface PasskeyDomainChange {
   rp_id: string
   legacy_rp_ids: string
@@ -245,6 +253,9 @@ export type ModelSettings = {
   'claude.thinking_adapter_budget_tokens_percentage': number
   'grok.violation_deduction_enabled': boolean
   'grok.violation_deduction_amount': number
+  USDExchangeRate: number
+  'exchange_rate_setting.auto_sync_enabled': boolean
+  'exchange_rate_setting.last_sync_at': number
   ModelPrice: string
   ModelRatio: string
   CacheRatio: string
@@ -257,15 +268,8 @@ export type ModelSettings = {
   'billing_setting.billing_mode': string
   'billing_setting.billing_expr': string
   'billing_setting.plugin_billing_expr': string
+  'billing_setting.upstream_passthrough': boolean
   'tool_price_setting.prices': string
-  TopupGroupRatio: string
-  GroupRatio: string
-  UserUsableGroups: string
-  GroupGroupRatio: string
-  AutoGroups: string
-  MaxTokenAutoGroups: number
-  DefaultUseAutoGroup: boolean
-  'group_ratio_setting.group_special_usable_group': string
   'model_deployment.ionet.api_key': string
   'model_deployment.ionet.enabled': boolean
 }
@@ -297,15 +301,8 @@ export type BillingSettings = {
   'billing_setting.billing_mode': string
   'billing_setting.billing_expr': string
   'billing_setting.plugin_billing_expr': string
+  'billing_setting.upstream_passthrough': boolean
   'tool_price_setting.prices': string
-  TopupGroupRatio: string
-  GroupRatio: string
-  UserUsableGroups: string
-  GroupGroupRatio: string
-  AutoGroups: string
-  MaxTokenAutoGroups: number
-  DefaultUseAutoGroup: boolean
-  'group_ratio_setting.group_special_usable_group': string
   PayAddress: string
   EpayId: string
   EpayKey: string
@@ -363,6 +360,10 @@ export type OperationsSettings = {
   SelfUseModeEnabled: boolean
   QuotaRemindEnabled: boolean
   QuotaRemindThreshold: string
+  QuotaRemindScanEnabled: boolean
+  ChannelBalanceAlertEnabled: boolean
+  ChannelBalanceAlertThreshold: string
+  BalanceAlertScanIntervalHours: string
   EmailProvider: 'smtp' | 'resend'
   ResendApiKey: string
   ResendKeyConfigured: boolean

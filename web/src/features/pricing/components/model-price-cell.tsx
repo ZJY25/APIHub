@@ -25,7 +25,6 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 import { DEFAULT_TOKEN_UNIT } from '../constants'
 import { useBillingTime } from '../hooks/use-billing-time'
 import {
-  getDynamicDisplayGroupRatio,
   getDynamicPriceUnitLabelKey,
   getDynamicPricingSummary,
   isUnconfiguredTaskUsageModel,
@@ -40,13 +39,17 @@ export type ModelPriceCellOptions = {
   priceRate?: number
   usdExchangeRate?: number
   showRechargePrice?: boolean
-  selectedGroup?: string
 }
 
 export function ModelPriceCell(props: {
   model: PricingModel
   options?: ModelPriceCellOptions
   showExpression?: boolean
+  /**
+   * `compact` keeps the model list to a single unit price and replaces dynamic
+   * pricing details with a marker. The full breakdown stays in the price drawer.
+   */
+  variant?: 'full' | 'compact'
 }) {
   const { t, i18n } = useTranslation()
   const currency = useSystemConfigStore((state) => state.config.currency)
@@ -65,10 +68,6 @@ export function ModelPriceCell(props: {
         now: billingTime === undefined ? undefined : new Date(billingTime),
         tokenUnit,
         showCurrencySymbol: false,
-        groupRatioMultiplier: getDynamicDisplayGroupRatio(
-          props.model,
-          options.selectedGroup
-        ),
       }),
     // Currency is read indirectly by the price formatter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -78,7 +77,6 @@ export function ModelPriceCell(props: {
       options.priceRate,
       options.usdExchangeRate,
       options.showRechargePrice,
-      options.selectedGroup,
       billingTime,
       currency,
     ]
@@ -96,6 +94,15 @@ export function ModelPriceCell(props: {
   })
 
   if (dynamic) {
+    if (props.variant === 'compact') {
+      return (
+        <span className='text-muted-foreground text-sm'>
+          {dynamic.isTaskUsage
+            ? t('Usage-based billing')
+            : t('Dynamic Pricing')}
+        </span>
+      )
+    }
     if (dynamic.isSpecialExpression) {
       return (
         <span className='block max-w-full min-w-0'>
@@ -198,7 +205,6 @@ export function ModelPriceCell(props: {
             options.showRechargePrice,
             options.priceRate,
             options.usdExchangeRate,
-            options.selectedGroup,
             false
           ),
         },
@@ -211,7 +217,6 @@ export function ModelPriceCell(props: {
             options.showRechargePrice,
             options.priceRate,
             options.usdExchangeRate,
-            options.selectedGroup,
             false
           ),
         },
@@ -225,7 +230,6 @@ export function ModelPriceCell(props: {
             options.showRechargePrice,
             options.priceRate,
             options.usdExchangeRate,
-            options.selectedGroup,
             false
           ),
         },

@@ -124,6 +124,7 @@ var channelNonSensitiveFields = map[string]struct{}{
 	"weight":              {},
 	"models":              {},
 	"group":               {},
+	"department_ids":      {},
 	"model_mapping":       {},
 	"status_code_mapping": {},
 	"priority":            {},

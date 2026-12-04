@@ -60,7 +60,7 @@ const row: FlowQuotaDataItem = {
   node_name: 'node-a',
   token_id: 11,
   token_name: markupName,
-  use_group: 'vip',
+  department_name: 'vip',
   channel_id: 101,
   channel_name: 'east',
   model_name: 'gpt-4.1',

@@ -106,6 +106,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { SecureVerificationDialog } from '@/features/auth/secure-verification'
 import { PluginIcon } from '@/features/task-plugins/components/plugin-icon'
+import { getOrganizationTree } from '@/features/users/api'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
 import { useHiddenClickUnlock } from '@/hooks/use-hidden-click-unlock'
 import {
@@ -131,7 +132,6 @@ import {
   getAllModels,
   getChannel,
   getChannelDefaultBaseURLs,
-  getGroups,
   getPrefillGroups,
   getTaskPluginOptions,
   refreshCodexCredential,
@@ -540,10 +540,11 @@ export function ChannelMutateDrawer({
     meta: { errorToast: false },
   })
 
-  // Fetch available groups
-  const { data: groupsData, isLoading: isLoadingGroups } = useQuery({
-    queryKey: ['groups'],
-    queryFn: async () => requireServerSuccess(await getGroups()),
+  // Fetch the departments that can be bound to this channel. A channel without
+  // any binding is public and serves every user.
+  const { data: departments, isLoading: isLoadingDepartments } = useQuery({
+    queryKey: ['organization', 'tree'],
+    queryFn: getOrganizationTree,
     enabled: open && !showProviderPicker,
   })
 
@@ -581,7 +582,6 @@ export function ChannelMutateDrawer({
   const multiKeyMode = formValues.multi_key_mode
   const multiKeyType = formValues.multi_key_type
   const keyMode = formValues.key_mode
-  const currentGroups = formValues.group
   const currentType = formValues.type
   const baseUrlPlaceholder = [CHANNEL_TYPE_VLLM, CHANNEL_TYPE_SGLANG].includes(
     currentType
@@ -741,15 +741,15 @@ export function ChannelMutateDrawer({
     [prefillGroupsData]
   )
 
-  // Transform groups to multi-select options
-  const groupOptions = useMemo(() => {
-    if (!groupsData?.data) return []
-    const allGroups = new Set([...groupsData.data, ...(currentGroups || [])])
-    return [...allGroups].map((group) => ({
-      value: group,
-      label: group,
-    }))
-  }, [groupsData, currentGroups])
+  // Transform departments to multi-select options
+  const departmentOptions = useMemo(
+    () =>
+      (departments ?? []).map((department) => ({
+        value: String(department.id),
+        label: department.name,
+      })),
+    [departments]
+  )
 
   // Parse current models as array
   const currentModelsArray = useMemo(
@@ -2048,6 +2048,30 @@ export function ChannelMutateDrawer({
                 />
               </FormControl>
               <FormDescription>{t(FIELD_DESCRIPTIONS.REMARK)}</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <FormField
+          control={form.control}
+          name='model_prices'
+          render={({ field }) => (
+            <FormItem className='sm:col-span-2'>
+              <FormLabel>{t('Model prices (record only)')}</FormLabel>
+              <FormControl>
+                <Textarea
+                  placeholder='{"gpt-4o":{"input":2.5,"output":10}}'
+                  rows={4}
+                  className='font-mono text-xs'
+                  {...field}
+                />
+              </FormControl>
+              <FormDescription>
+                {t(
+                  'Optional JSON snapshot of this channel upstream prices. It is stored for reference only and does not affect billing.'
+                )}
+              </FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -3514,24 +3538,31 @@ export function ChannelMutateDrawer({
           <div className='border-border/60 rounded-lg border p-4'>
             <FormField
               control={form.control}
-              name='group'
+              name='department_ids'
               render={({ field }) => (
                 <FormItem className='space-y-3'>
                   <div className='space-y-1'>
-                    <FormLabel required>{t('Groups')}</FormLabel>
+                    <FormLabel>{t('Departments')}</FormLabel>
                     <FormDescription>
-                      {t(FIELD_DESCRIPTIONS.GROUP)}
+                      {t(FIELD_DESCRIPTIONS.DEPARTMENTS)}
                     </FormDescription>
                   </div>
                   <FormControl>
-                    {isLoadingGroups ? (
+                    {isLoadingDepartments ? (
                       <Skeleton className='h-10 w-full' />
                     ) : (
                       <MultiSelect
-                        options={groupOptions}
-                        selected={field.value}
-                        onChange={field.onChange}
-                        placeholder={t(FIELD_PLACEHOLDERS.GROUP)}
+                        options={departmentOptions}
+                        selected={(field.value ?? []).map(String)}
+                        onChange={(values) =>
+                          field.onChange(
+                            values
+                              .map((value) => Number(value))
+                              .filter((value) => Number.isInteger(value))
+                          )
+                        }
+                        placeholder={t('Select departments...')}
+                        emptyText={t('No departments yet')}
                       />
                     )}
                   </FormControl>
@@ -4959,7 +4990,7 @@ export function ChannelMutateDrawer({
                   'Sensitive channel settings are read-only for your account.'
                 )}{' '}
                 {t(
-                  'You can still edit non-sensitive operations fields such as models, groups, priority, and weight.'
+                  'You can still edit non-sensitive operations fields such as models, priority, and weight.'
                 )}
               </AlertDescription>
             </Alert>

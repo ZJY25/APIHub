@@ -14,12 +14,13 @@ import (
 )
 
 // NotifyChannelWatchers sends a channel notice (a channel disabled or enabled
-// automatically, or a test of all channels finished) to every administrator
-// who receives channel notices. Until they choose, the root user receives them
-// and other administrators do not. render builds the subject and content in
-// the recipient's saved language; an empty language means DEFAULT_LANGUAGE.
-func NotifyChannelWatchers(notifyType string, render func(lang string) (subject string, content string)) {
-	notifyAdmins(notifyType, func(role int, setting dto.UserSetting) bool {
+// automatically, a test of all channels finished, or a balance alert) to every
+// administrator who receives channel notices, and returns how many notices it
+// sent. Until they choose, the root user receives them and other administrators
+// do not. render builds the subject and content in the recipient's saved
+// language; an empty language means DEFAULT_LANGUAGE.
+func NotifyChannelWatchers(notifyType string, render func(lang string) (subject string, content string)) int {
+	return notifyAdmins(notifyType, func(role int, setting dto.UserSetting) bool {
 		if setting.ChannelNotifyEnabled != nil {
 			return *setting.ChannelNotifyEnabled
 		}

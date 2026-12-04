@@ -28,11 +28,12 @@ const (
 
 // BillingSetting is managed by config.GlobalConfig.Register.
 // DB keys: billing_setting.billing_mode, billing_setting.billing_expr,
-// billing_setting.plugin_billing_expr
+// billing_setting.plugin_billing_expr, billing_setting.upstream_passthrough
 type BillingSetting struct {
-	BillingMode       map[string]string `json:"billing_mode"`
-	BillingExpr       map[string]string `json:"billing_expr"`
-	PluginBillingExpr map[string]string `json:"plugin_billing_expr"`
+	BillingMode         map[string]string `json:"billing_mode"`
+	BillingExpr         map[string]string `json:"billing_expr"`
+	PluginBillingExpr   map[string]string `json:"plugin_billing_expr"`
+	UpstreamPassthrough bool              `json:"upstream_passthrough"`
 }
 
 var billingSetting = BillingSetting{
@@ -76,6 +77,29 @@ func GetBillingExpr(model string) (string, bool) {
 		return expr, ok
 	}
 	return "", false
+}
+
+// IsUpstreamPassthroughEnabled reports whether text/image billing must use only
+// upstream-synced expressions. Built-in and legacy local prices are not used in
+// this mode.
+func IsUpstreamPassthroughEnabled() bool {
+	return billingSetting.UpstreamPassthrough
+}
+
+// GetConfiguredBillingMode reads the stored mode without falling back to built-in
+// pricing. Passthrough mode requires an explicitly synced expression.
+func GetConfiguredBillingMode(model string) (string, bool) {
+	mode, ok := billingSetting.BillingMode[model]
+	return mode, ok
+}
+
+// GetConfiguredBillingExpr reads a stored expression only, never a built-in one.
+func GetConfiguredBillingExpr(model string) (string, bool) {
+	expr, ok := billingSetting.BillingExpr[model]
+	if !ok || strings.TrimSpace(expr) == "" {
+		return "", false
+	}
+	return expr, true
 }
 
 func GetBuiltinBillingExpr(model string) (string, bool) {

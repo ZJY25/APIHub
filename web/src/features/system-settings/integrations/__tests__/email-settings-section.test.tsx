@@ -32,6 +32,10 @@ type EmailValues = ComponentProps<typeof EmailSettingsSection>['defaultValues']
 const defaults: EmailValues = {
   QuotaRemindEnabled: true,
   QuotaRemindThreshold: '0',
+  QuotaRemindScanEnabled: false,
+  ChannelBalanceAlertEnabled: false,
+  ChannelBalanceAlertThreshold: '10',
+  BalanceAlertScanIntervalHours: '24',
   EmailProvider: 'smtp',
   ResendApiKey: '',
   ResendKeyConfigured: true,
@@ -340,5 +344,51 @@ describe('email delivery settings', () => {
         expect.objectContaining({ path: ['ResendSenderName'] }),
       ])
     }
+  })
+
+  it('sends a test email to the address the administrator enters', async () => {
+    const post = vi
+      .spyOn(api, 'post')
+      .mockResolvedValue({ data: { success: true } })
+    const user = renderEmail()
+
+    await user.click(screen.getByRole('button', { name: 'Send test email' }))
+    const recipient = await screen.findByRole('textbox', {
+      name: 'Recipient email',
+    })
+    await user.clear(recipient)
+    await user.type(recipient, 'admin@example.com')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/api/option/email/test', {
+        email: 'admin@example.com',
+        type: 'test',
+      })
+    )
+  })
+
+  it('sends the channel balance alert sample from its preview button', async () => {
+    const post = vi
+      .spyOn(api, 'post')
+      .mockResolvedValue({ data: { success: true } })
+    const user = renderEmail()
+
+    await user.click(
+      screen.getByRole('button', { name: 'Send sample channel alert' })
+    )
+    const recipient = await screen.findByRole('textbox', {
+      name: 'Recipient email',
+    })
+    await user.clear(recipient)
+    await user.type(recipient, 'admin@example.com')
+    await user.click(screen.getByRole('button', { name: 'Send' }))
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/api/option/email/test', {
+        email: 'admin@example.com',
+        type: 'channel_alert',
+      })
+    )
   })
 })

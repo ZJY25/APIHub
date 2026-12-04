@@ -355,7 +355,6 @@ export const ERROR_MESSAGES = {
   REQUIRED_TYPE: 'Channel type is required',
   REQUIRED_KEY: 'API key is required',
   REQUIRED_MODELS: 'Models are required',
-  REQUIRED_GROUP: 'Group is required',
   INVALID_JSON: 'Invalid JSON format',
   INVALID_MODEL_MAPPING: 'Invalid model mapping format',
   INVALID_PROXY:
@@ -399,7 +398,6 @@ export const DEFAULT_CHANNEL_VALUES = {
   base_url: '',
   key: '',
   models: '',
-  group: 'default',
   status: CHANNEL_STATUS.ENABLED,
   priority: 0,
   weight: 0,
@@ -463,7 +461,6 @@ export const FIELD_PLACEHOLDERS = {
   BASE_URL: 'Leave empty to use default',
   KEY: 'API Key (one per line for batch mode)',
   MODELS: 'Comma-separated model names, e.g., gpt-4,gpt-3.5-turbo',
-  GROUP: 'Please Select user groups that can access this channel.',
   MODEL_MAPPING: '{"request_model": "actual_model"}',
   TEST_MODEL: 'Model to use for testing',
   TAG: 'Optional tag for grouping channels',
@@ -480,7 +477,8 @@ export const FIELD_DESCRIPTIONS = {
   KEY: 'API key from the provider',
   MODELS:
     'List of models supported by this channel. Use comma to separate multiple models.',
-  GROUP: 'User groups that can access this channel. ',
+  DEPARTMENTS:
+    'Departments that can route through this channel. Leave empty to make the channel public for every user.',
   MODEL_MAPPING:
     'For this channel, map the model name in client requests to the model name sent upstream.',
   PRIORITY: 'Higher priority channels are selected first',

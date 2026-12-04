@@ -20,6 +20,7 @@ import { Check, Copy, Loader2 } from 'lucide-react'
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { CopyButton } from '@/components/copy-button'
 import { BadgeCell } from '@/components/data-table'
 import { MaskedValueTrigger } from '@/components/masked-value-display'
 import { StatusBadge } from '@/components/status-badge'
@@ -140,11 +141,18 @@ type ApiKeyRestrictionProps = {
   detailsTrigger?: 'hover' | 'click'
 }
 
-export function ModelLimitsCell(props: ApiKeyRestrictionProps) {
+export function ModelLimitsCell(
+  props: ApiKeyRestrictionProps & { availableModels?: string[] }
+) {
   const { t } = useTranslation()
+  // A key without its own model restriction can reach every model the user's
+  // department exposes, so show that full list instead of a bare "Unlimited".
   const models = props.apiKey.model_limits_enabled
-    ? (props.apiKey.model_limits || '').split(',').filter(Boolean)
-    : []
+    ? (props.apiKey.model_limits || '')
+        .split(',')
+        .map((model) => model.trim())
+        .filter(Boolean)
+    : (props.availableModels ?? [])
 
   return (
     <ApiKeyRestrictionCell
@@ -152,7 +160,8 @@ export function ModelLimitsCell(props: ApiKeyRestrictionProps) {
       label={t('{{count}} models', { count: models.length })}
       title={t('Models')}
       emptyLabel={t('Unlimited')}
-      detailsTrigger={props.detailsTrigger}
+      detailsTrigger='click'
+      copyable
     />
   )
 }
@@ -181,7 +190,10 @@ function ApiKeyRestrictionCell(props: {
   title: string
   emptyLabel: string
   detailsTrigger?: 'hover' | 'click'
+  copyable?: boolean
 }) {
+  const { t } = useTranslation()
+
   if (!props.items.length) {
     if (props.detailsTrigger === 'click') {
       return (
@@ -204,8 +216,16 @@ function ApiKeyRestrictionCell(props: {
   const details = (
     <div className='max-h-[200px] space-y-1 overflow-y-auto text-xs'>
       {props.items.map((item) => (
-        <div key={item} className='font-mono break-all'>
-          {item}
+        <div key={item} className='flex items-center gap-1.5'>
+          <span className='min-w-0 flex-1 font-mono break-all'>{item}</span>
+          {props.copyable ? (
+            <CopyButton
+              value={item}
+              iconClassName='size-3.5'
+              className='size-6'
+              aria-label={`${t('Copy to clipboard')}: ${item}`}
+            />
+          ) : null}
         </div>
       ))}
     </div>

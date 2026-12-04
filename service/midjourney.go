@@ -47,9 +47,6 @@ func PrepareMidjourneyTaskBilling(relayInfo *relaycommon.RelayInfo, task *model.
 	if quota < 0 {
 		return false, errors.New("quota cannot be negative")
 	}
-	if relayInfo.BillingSource == BillingSourceSubscription {
-		return false, errors.New("legacy Midjourney billing does not support subscriptions")
-	}
 
 	task.Quota = quota
 	task.BillingChannelId = task.ChannelId
@@ -99,7 +96,19 @@ func RefundMidjourneyQuota(ctx context.Context, task *model.Midjourney, reason s
 		return true
 	}
 
-	if err := model.IncreaseUserQuota(task.UserId, quota, false); err != nil {
+	// The charge resolved the funding source at billing time; refund the same
+	// kind of source. An inheriting member never touched its wallet.
+	pool, poolErr := model.ResolveOrgQuotaPool(task.UserId)
+	if poolErr != nil {
+		logger.LogWarn(ctx, common.LogText("failed to resolve the funding source for Midjourney refund, task %s: %s", task.MjId, poolErr.Error()))
+		return false
+	}
+	if pool != nil {
+		if err := model.AdjustOrgQuotaUsed(pool.Scope, pool.ScopeId, -int64(quota)); err != nil {
+			logger.LogWarn(ctx, common.LogText("failed to refund Midjourney organization quota, task %s: %s", task.MjId, err.Error()))
+			return false
+		}
+	} else if err := model.IncreaseUserQuota(task.UserId, quota, false); err != nil {
 		logger.LogWarn(ctx, common.LogText("failed to refund Midjourney user quota, task %s: %s", task.MjId, err.Error()))
 		return false
 	}
@@ -119,6 +128,13 @@ func RefundMidjourneyQuota(ctx context.Context, task *model.Midjourney, reason s
 	other := model.NewLogOther()
 	other.SetPublic("task_id", task.MjId)
 	other.SetPublic("reason", reason)
+	if pool != nil {
+		other.SetAdmin("org_scope", pool.Scope)
+		other.SetAdmin("org_id", pool.ScopeId)
+		if remaining, err := model.GetOrgQuotaPoolRemaining(pool.Scope, pool.ScopeId); err == nil {
+			other.SetAdmin("org_remaining", remaining)
+		}
+	}
 	model.RecordTaskBillingLog(model.RecordTaskBillingLogParams{
 		UserId:    task.UserId,
 		LogType:   model.LogTypeRefund,

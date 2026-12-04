@@ -63,6 +63,7 @@ export function ModelPricingPanel(props: {
   )
   const canEdit = useCanEditModelPricing()
   const query = useModelPricing([props.modelName], Boolean(props.modelName))
+  const upstreamPassthrough = query.data?.upstream_passthrough === true
   const save = useSaveModelPricing()
   const [entry, setEntry] = useState<ModelPricingEntry | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
@@ -117,6 +118,15 @@ export function ModelPricingPanel(props: {
     return (
       <div className='text-muted-foreground p-6 text-sm'>
         {t('Model pricing is managed by a super administrator.')}
+      </div>
+    )
+  }
+  if (upstreamPassthrough) {
+    return (
+      <div className='text-muted-foreground p-6 text-sm'>
+        {t(
+          'Pricing follows the synced upstream price. Edit or sync upstream prices in System Settings → Model Pricing.'
+        )}
       </div>
     )
   }

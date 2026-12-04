@@ -131,8 +131,8 @@ func main() {
 	// Codex credential auto-refresh check every 10 minutes, refresh when expires within 1 day
 	service.StartCodexCredentialAutoRefreshTask()
 
-	// Subscription quota reset task (daily/weekly/monthly/custom)
-	service.StartSubscriptionQuotaResetTask()
+	// Refresh the USD/CNY display rate once a day when auto sync is enabled.
+	service.StartExchangeRateAutoSyncTask()
 
 	// Report this process as a system instance so the System Info page can show
 	// all currently alive nodes in multi-instance deployments.
@@ -326,14 +326,6 @@ func InitResources() error {
 	}
 	model.InitOptionMap()
 
-	// Earlier builds derived a billing group per team. Billing now ignores
-	// groups, so remove the residual team group keys once at startup.
-	if common.IsMasterNode {
-		if err := service.CleanupLegacyTeamGroups(model.DB); err != nil {
-			common.SysError(common.LogText("failed to clean up legacy team groups: %s", err.Error()))
-		}
-	}
-
 	// 清理旧的磁盘缓存文件
 	common.CleanupOldCacheFiles()
 
@@ -353,6 +345,11 @@ func InitResources() error {
 	// the migration because it owns schema changes; other nodes only read the
 	// resulting rows. Runs before the HTTP server starts accepting requests.
 	if common.IsMasterNode {
+		// Convert stored channel balances from USD to CNY once. Runs after
+		// options are loaded so the exchange rate is available.
+		if err := model.MigrateChannelBalanceToCNY(); err != nil {
+			common.SysError(common.LogText("failed to migrate channel balances to CNY: %s", err.Error()))
+		}
 		if err := model.MigrateUserIDsToSnowflake(); err != nil {
 			return err
 		}
@@ -360,6 +357,16 @@ func InitResources() error {
 		// role bindings and Casbin subjects by the previous user ids.
 		if err := authz.ReloadPolicy(); err != nil {
 			return err
+		}
+		// Encrypt channel credentials that were stored as plaintext before the
+		// at-rest encryption existed. Idempotent, so it retries on every start.
+		if err := model.EncryptLegacyChannelKeys(); err != nil {
+			common.SysError(common.LogText("failed to encrypt legacy channel keys: %s", err.Error()))
+		}
+		// Encrypt token keys and backfill their lookup hash. Idempotent, so it
+		// retries on every start until every row is converted.
+		if err := model.EncryptLegacyTokenKeys(); err != nil {
+			common.SysError(common.LogText("failed to encrypt legacy token keys: %s", err.Error()))
 		}
 	}
 

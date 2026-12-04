@@ -97,14 +97,14 @@ function channel(item: { id: number; priority: number | null }): Channel {
     name: `Channel ${item.id}`,
     type: 1,
     status: 1,
-    group: 'default',
+    department_ids: [],
     models: 'test-model',
     weight: 10,
     balance: 0,
     response_time: 0,
     test_time: 0,
     channel_info: {},
-  } as Channel
+  } as unknown as Channel
 }
 
 beforeEach(() => {

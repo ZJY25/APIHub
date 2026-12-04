@@ -482,6 +482,9 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'user.quota_add': 'Increased user quota by {{quota}}',
   'user.quota_subtract': 'Decreased user quota by {{quota}}',
   'user.quota_override': 'Overrode user quota from {{from}} to {{to}}',
+  'user.usage_reset':
+    'Reset accumulated usage for user {{username}} (ID: {{id}}); usage before reset: {{used_before}}',
+  'user.usage_reset_all': 'Reset accumulated usage for {{count}} users',
   'user.binding_clear': 'Cleared {{bindingType}} binding for user {{username}}',
   'user.2fa_disable': 'Force-disabled two-factor authentication for the user',
   'user.passkey_register': 'Registered a passkey',
@@ -554,12 +557,6 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'deployment.create': 'Created a deployment',
   'deployment.update': 'Updated a deployment',
   'deployment.delete': 'Deleted a deployment',
-  // Subscriptions
-  'subscription.plan_create': 'Created a subscription plan',
-  'subscription.plan_update': 'Updated a subscription plan',
-  'subscription.bind': 'Bound a subscription',
-  'subscription.user_quota_reset':
-    'Administrator reset the quota of subscription plan {{plan_title}} (ID: {{plan_id}})',
   // Logs
   'log.clear': 'Cleared historical logs',
   'log.cleanup_start': 'Log cleanup task started.',

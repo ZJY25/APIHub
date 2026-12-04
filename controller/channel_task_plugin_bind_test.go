@@ -31,7 +31,7 @@ func setupTaskPluginBindChannelTest(t *testing.T) {
 	sqlDB, err := database.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
-	require.NoError(t, database.AutoMigrate(&model.Channel{}, &model.Ability{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.UserRole{}, &model.Log{}, &model.AuditLog{}, &model.User{}))
+	require.NoError(t, database.AutoMigrate(&model.Channel{}, &model.ChannelDepartment{}, &model.Ability{}, &model.CasbinRule{}, &model.AuthzRole{}, &model.UserRole{}, &model.Log{}, &model.AuditLog{}, &model.User{}))
 	model.DB = database
 	model.LOG_DB = database
 	require.NoError(t, authz.Init(database))
@@ -73,9 +73,11 @@ export function parseTaskResult() { return {}; }
 	taskPluginBody := `{"mode":"single","channel":{"type":61,"name":"plugin-channel","key":"sk","models":"doc","group":"default","base_url":"https://example.com","setting":"{\"task_plugin_key\":\"channel-bind\"}"}}`
 	openaiBody := `{"mode":"single","channel":{"type":1,"name":"openai-channel","key":"sk","models":"gpt","group":"default"}}`
 
-	adminDenied := postAddChannel(t, 2, common.RoleAdminUser, taskPluginBody)
-	assert.Contains(t, adminDenied.Body.String(), "task plugin channels require the task_plugin.bind permission")
-	assert.Contains(t, adminDenied.Body.String(), `"success":false`)
+	// The platform_admin role is a superuser equivalent to root, so a member is
+	// the role that exercises the denial path.
+	memberDenied := postAddChannel(t, 2, common.RoleCommonUser, taskPluginBody)
+	assert.Contains(t, memberDenied.Body.String(), "task plugin channels require the task_plugin.bind permission")
+	assert.Contains(t, memberDenied.Body.String(), `"success":false`)
 
 	rootAllowed := postAddChannel(t, 1, common.RoleRootUser, taskPluginBody)
 	assert.Contains(t, rootAllowed.Body.String(), `"success":true`)
@@ -107,7 +109,6 @@ export function parseTaskResult() { return {}; }
 		Status:  common.ChannelStatusEnabled,
 		Name:    "existing-plugin",
 		Models:  "doc",
-		Group:   "default",
 		Key:     "sk",
 		BaseURL: &baseURL,
 		Setting: &setting,
@@ -122,7 +123,7 @@ export function parseTaskResult() { return {}; }
 	recorder := httptest.NewRecorder()
 	context, _ := gin.CreateTestContext(recorder)
 	context.Set("id", 2)
-	context.Set("role", common.RoleAdminUser)
+	context.Set("role", common.RoleCommonUser)
 	context.Request = httptest.NewRequest(http.MethodPut, "/api/channel", strings.NewReader(payload))
 	context.Request.Header.Set("Content-Type", "application/json")
 	UpdateChannel(context)
@@ -194,24 +195,26 @@ export function parseTaskResult() { return {}; }
 
 	bound := `{"mode":"single","channel":{"type":60,"name":"gateway","key":"sk","models":"gateway-doc","group":"default","base_url":"https://gateway.example","setting":"{\"task_extend_plugin_keys\":[\"gateway-bind\"]}"}}`
 	unbound := `{"mode":"single","channel":{"type":60,"name":"plain-gateway","key":"sk","models":"gpt","group":"default","base_url":"https://gateway.example"}}`
-	adminDenied := postAddChannel(t, 2, common.RoleAdminUser, bound)
-	assert.Contains(t, adminDenied.Body.String(), "task plugin channels require the task_plugin.bind permission")
+	// The platform_admin role is a superuser equivalent to root, so a member is
+	// the role that exercises the denial path.
+	memberDenied := postAddChannel(t, 2, common.RoleCommonUser, bound)
+	assert.Contains(t, memberDenied.Body.String(), "task plugin channels require the task_plugin.bind permission")
 	rootAllowed := postAddChannel(t, 1, common.RoleRootUser, bound)
 	assert.Contains(t, rootAllowed.Body.String(), `"success":true`)
-	adminUnbound := postAddChannel(t, 2, common.RoleAdminUser, unbound)
-	assert.Contains(t, adminUnbound.Body.String(), `"success":true`, "a gateway channel without plugin bindings needs no bind permission")
+	memberUnbound := postAddChannel(t, 2, common.RoleCommonUser, unbound)
+	assert.Contains(t, memberUnbound.Body.String(), `"success":true`, "a gateway channel without plugin bindings needs no bind permission")
 
 	baseURL := "https://gateway.example"
 	setting := `{"task_extend_plugin_keys":["gateway-bind"]}`
-	channel := model.Channel{Type: constant.ChannelTypeNewAPI, Status: common.ChannelStatusEnabled, Name: "existing-gateway", Models: "gateway-doc", Group: "default", Key: "sk", BaseURL: &baseURL, Setting: &setting}
+	channel := model.Channel{Type: constant.ChannelTypeNewAPI, Status: common.ChannelStatusEnabled, Name: "existing-gateway", Models: "gateway-doc", Key: "sk", BaseURL: &baseURL, Setting: &setting}
 	require.NoError(t, channel.Insert())
 	update := func(name, setting string) string {
-		return fmt.Sprintf(`{"id":%d,"type":60,"name":%q,"key":"sk","models":"gateway-doc","group":"default","base_url":"https://gateway.example","setting":%q}`, channel.Id, name, setting)
+		return fmt.Sprintf(`{"id":%d,"type":60,"name":%q,"key":"sk","models":"gateway-doc","base_url":"https://gateway.example","setting":%q}`, channel.Id, name, setting)
 	}
-	unchanged := putUpdateChannel(t, 2, common.RoleAdminUser, update("renamed-gateway", setting))
+	unchanged := putUpdateChannel(t, 2, common.RoleCommonUser, update("renamed-gateway", setting))
 	assert.Contains(t, unchanged.Body.String(), `"success":true`, "resubmitting the stored bindings does not need the bind permission")
 	assert.NotContains(t, unchanged.Body.String(), "task_plugin.bind")
-	rebound := putUpdateChannel(t, 2, common.RoleAdminUser, update("renamed-gateway", `{"task_extend_plugin_keys":[]}`))
+	rebound := putUpdateChannel(t, 2, common.RoleCommonUser, update("renamed-gateway", `{"task_extend_plugin_keys":[]}`))
 	assert.Contains(t, rebound.Body.String(), "task plugin channels require the task_plugin.bind permission")
 	rootRebound := putUpdateChannel(t, 1, common.RoleRootUser, update("renamed-gateway", `{"task_extend_plugin_keys":[]}`))
 	assert.Contains(t, rootRebound.Body.String(), `"success":true`)
@@ -227,6 +230,6 @@ export function parseTaskResult() { return {}; }
 		CopyChannel(context)
 		return recorder
 	}
-	assert.Contains(t, copyChannel(2, common.RoleAdminUser).Body.String(), "task plugin channels require the task_plugin.bind permission")
+	assert.Contains(t, copyChannel(2, common.RoleCommonUser).Body.String(), "task plugin channels require the task_plugin.bind permission")
 	assert.Contains(t, copyChannel(1, common.RoleRootUser).Body.String(), `"success":true`)
 }

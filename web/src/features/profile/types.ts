@@ -47,12 +47,12 @@ export interface UserProfile {
   role: number
   /** Email address */
   email?: string
-  /** User group */
-  group: string
   /** Current quota balance */
   quota: number
   /** Total used quota */
   used_quota: number
+  /** How the user is funded: fixed holds its own wallet, inherit spends from the department pool */
+  allocation_mode?: 'fixed' | 'inherit'
   /** Total request count */
   request_count: number
   /** Account status (1=启用, 2=禁用, 3=待审核, 4=已删除) */

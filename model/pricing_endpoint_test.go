@@ -7,22 +7,48 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
+	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestValidateModelPricingRequiresSyncedExpressionInUpstreamPassthrough(t *testing.T) {
+	cfg := config.GlobalConfig.Get("billing_setting")
+	before := config.GlobalConfig.ExportAllConfigs()
+	require.NoError(t, config.UpdateConfigFromMap(cfg, map[string]string{"upstream_passthrough": "true"}))
+	t.Cleanup(func() {
+		value := before["billing_setting.upstream_passthrough"]
+		if value == "" {
+			value = "false"
+		}
+		require.NoError(t, config.UpdateConfigFromMap(cfg, map[string]string{
+			"upstream_passthrough": value,
+		}))
+	})
+
+	require.ErrorContains(t, validateModelPricing("passthrough-model", PricingValues{
+		"billing_setting.billing_mode": billing_setting.BillingModeRatio,
+	}, nil), "synced billing expression")
+
+	require.NoError(t, validateModelPricing("passthrough-model", PricingValues{
+		"billing_setting.billing_mode": billing_setting.BillingModeTieredExpr,
+		"billing_setting.billing_expr": `tier("base", p * 2 + c * 4)`,
+	}, nil))
+}
 
 func resetPricingEndpointTestTables(t *testing.T) {
 	t.Helper()
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled
 	common.MemoryCacheEnabled = true
-	require.NoError(t, DB.AutoMigrate(&Channel{}, &Ability{}, &Model{}, &Vendor{}))
-	for _, table := range []string{"abilities", "channels", "models", "vendors"} {
+	require.NoError(t, DB.AutoMigrate(&Channel{}, &ChannelDepartment{}, &Ability{}, &Model{}, &Vendor{}))
+	for _, table := range []string{"abilities", "channels", "channel_departments", "models", "vendors"} {
 		require.NoError(t, DB.Exec("DELETE FROM "+table).Error)
 	}
 	InitChannelCache()
 	InvalidatePricingCache()
 	t.Cleanup(func() {
-		for _, table := range []string{"abilities", "channels", "models", "vendors"} {
+		for _, table := range []string{"abilities", "channels", "channel_departments", "models", "vendors"} {
 			require.NoError(t, DB.Exec("DELETE FROM "+table).Error)
 		}
 		InitChannelCache()
@@ -49,7 +75,6 @@ func insertPricingEndpointChannel(t *testing.T, channelID int, channelType int, 
 func insertPricingEndpointAbility(t *testing.T, channelID int, modelName string) {
 	t.Helper()
 	require.NoError(t, DB.Create(&Ability{
-		Group:     "default",
 		Model:     modelName,
 		ChannelId: channelID,
 		Enabled:   true,

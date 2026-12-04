@@ -125,7 +125,10 @@ function quotaUnitsToDisplayAmount(
 
 /**
  * Convert quota units to a plain number suitable for an editable input.
- * Uses the same precision as quota list formatting without symbols or suffixes.
+ * Quota is stored as an integer, so the conversion does not round-trip: a
+ * threshold the user entered as 3 comes back as 2.9999934. Amounts of one unit
+ * or more are shown to cents, which removes the tail; smaller amounts keep six
+ * decimals so a fraction-of-a-cent threshold still round-trips.
  */
 export function quotaUnitsToEditableAmount(units: number): number {
   const { config, meta } = getCurrencyDisplay()
@@ -134,8 +137,11 @@ export function quotaUnitsToEditableAmount(units: number): number {
   if (meta.kind === 'tokens') {
     return Math.round(amount)
   }
+  if (amount >= 1) {
+    return Number(amount.toFixed(2))
+  }
 
-  return Number(amount.toFixed(2))
+  return Number(amount.toFixed(6))
 }
 
 /** Return the input step matching the configured editable quota precision. */
@@ -234,13 +240,14 @@ export function formatTimeStr(date: Date): string {
 }
 
 /**
- * Format quota for usage logs with higher precision
- * Uses 6 decimal places to show very small costs accurately
+ * Format quota for usage logs.
+ * Uses the same money precision as balance displays so that stored integer
+ * quota values do not surface long decimal tails.
  */
 export function formatLogQuota(quota: number): string {
   return formatQuotaWithCurrency(quota, {
-    digitsLarge: 4,
-    digitsSmall: 6,
+    digitsLarge: 2,
+    digitsSmall: 2,
     abbreviate: false,
   })
 }

@@ -47,7 +47,6 @@ function taskFixture(overrides: Partial<TaskLog> = {}): TaskLog {
     task_id: 'task-public',
     action: 'generate',
     channel_id: 3,
-    group: 'default',
     quota: 100,
     submit_time: 1,
     status: 'SUCCESS',

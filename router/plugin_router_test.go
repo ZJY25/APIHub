@@ -896,8 +896,6 @@ func TestProductionPluginNativeQueryTraversesInnerRouter(t *testing.T) {
 			production[0],
 			func(c *gin.Context) {
 				common.SetContextKey(c, constant.ContextKeyUserId, 91)
-				common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
-				common.SetContextKey(c, constant.ContextKeyTokenGroup, "default")
 				c.Next()
 			},
 			production[3],
@@ -927,7 +925,7 @@ func TestProductionPluginNativeQueryTraversesInnerRouter(t *testing.T) {
 func TestNativeRouteCredentialFormsAuthenticateThroughTokenAuth(t *testing.T) {
 	setupRelayRouterTestDB(t)
 	require.NoError(t, i18n.Init())
-	user := model.User{Username: "native-auth-user", Status: common.UserStatusEnabled, Group: "default", Quota: 100}
+	user := model.User{Username: "native-auth-user", Status: common.UserStatusEnabled, Quota: 100}
 	require.NoError(t, model.DB.Create(&user).Error)
 	allowedIPs := "10.9.8.0/24"
 	require.NoError(t, model.DB.Create(&model.Token{UserId: user.Id, Key: "nativeauthkey", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}).Error)

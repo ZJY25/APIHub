@@ -41,6 +41,7 @@ declare module 'axios' {
     authRetry?: boolean
     acceptAuthRotation?: boolean
     singleUseAuthorization?: boolean
+    skipSessionAuth?: boolean
   }
 }
 
@@ -145,6 +146,12 @@ api.interceptors.response.use(
 )
 
 api.interceptors.request.use(async (config) => {
+  if (config.skipSessionAuth) {
+    // API-key requests carry their own Authorization and must not see the
+    // browser session token, nor trigger session refresh on 401.
+    return config
+  }
+
   if (config.singleUseAuthorization || config.headers.has('X-Security-Proof')) {
     // Refresh before spending a proof/flow, never by replaying its request.
     config.skipAuthRefresh = true

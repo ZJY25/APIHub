@@ -25,7 +25,7 @@ func setupAdminUserTest(t *testing.T) (*model.User, service.AuthIdentity, *model
 	require.NoError(t, model.PublishUserAuthCache(operator.Id))
 	password, err := common.Password2Hash("managed-password")
 	require.NoError(t, err)
-	target := &model.User{Username: "managed-user", Password: password, Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "managed-aff", GitHubId: "managed-github"}
+	target := &model.User{Username: "managed-user", Password: password, Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "managed-aff", GitHubId: "managed-github"}
 	require.NoError(t, model.DB.Create(target).Error)
 	return operator, identity, target
 }
@@ -194,7 +194,7 @@ func TestAdminUserRiskOperationsRequireProofBeforeMutation(t *testing.T) {
 // Casbin policy store, which the security fixture does not provision.
 func TestAdminUserRoutineEditsDoNotRequireProof(t *testing.T) {
 	_, identity, target := setupAdminUserTest(t)
-	response := adminUserRequest(http.MethodPut, "/api/user/", fmt.Sprintf(`{"id":"%d","username":"managed-user","display_name":"Renamed","group":"default"}`, target.Id), "", identity, common.RoleAdminUser, nil, UpdateUser)
+	response := adminUserRequest(http.MethodPut, "/api/user/", fmt.Sprintf(`{"id":"%d","username":"managed-user","display_name":"Renamed"}`, target.Id), "", identity, common.RoleAdminUser, nil, UpdateUser)
 	var result securityEnrollmentResponse
 	require.NoError(t, common.Unmarshal(response.Body.Bytes(), &result))
 	require.True(t, result.Success, response.Body.String())
@@ -240,7 +240,7 @@ func TestCreateUserRejectsNonStandardRole(t *testing.T) {
 
 func TestAdminUserProofIsBoundToTargetAndActionAndConsumedOnce(t *testing.T) {
 	_, identity, target := setupAdminUserTest(t)
-	other := &model.User{Username: "other-user", Password: target.Password, Role: common.RoleCommonUser, Status: common.UserStatusEnabled, Group: "default", AuthVersion: 1, AffCode: "other-aff"}
+	other := &model.User{Username: "other-user", Password: target.Password, Role: common.RoleCommonUser, Status: common.UserStatusEnabled, AuthVersion: 1, AffCode: "other-aff"}
 	require.NoError(t, model.DB.Create(other).Error)
 	disableTarget := service.VerificationOperation{Scope: service.VerificationScopeAdminUserManage, Context: []byte(fmt.Sprintf(`{"user_id":"%d","action":"disable"}`, target.Id))}
 	proof := issueSecurityEnrollmentProof(t, identity, disableTarget, service.VerificationMethodPassword)

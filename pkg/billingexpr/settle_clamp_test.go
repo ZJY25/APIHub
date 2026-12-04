@@ -21,7 +21,6 @@ func TestComputeTieredQuota_ClampOnOverflow(t *testing.T) {
 		BillingMode:  "tiered_expr",
 		ExprString:   exprStr,
 		ExprHash:     billingexpr.ExprHashString(exprStr),
-		GroupRatio:   1.0,
 		QuotaPerUnit: 500_000,
 	}
 
@@ -42,7 +41,6 @@ func TestComputeTieredQuota_NoClampInRange(t *testing.T) {
 		BillingMode:  "tiered_expr",
 		ExprString:   exprStr,
 		ExprHash:     billingexpr.ExprHashString(exprStr),
-		GroupRatio:   1.0,
 		QuotaPerUnit: 500_000,
 	}
 

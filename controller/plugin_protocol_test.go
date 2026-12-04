@@ -1483,7 +1483,6 @@ func newPluginProtocolTestContext(stream, requestBodyStream bool) (*gin.Context,
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{}`))
 	common.SetContextKey(c, constant.ContextKeyUserId, 71)
 	common.SetContextKey(c, constant.ContextKeyTokenId, 81)
-	common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
 	c.Set("resolved_task_model", "video-model")
 	c.Set(pluginruntime.ContextKeyProtocolRequest, pluginruntime.ProtocolRequestContext{
 		RouteRequestContext: pluginruntime.RouteRequestContext{
@@ -1638,7 +1637,6 @@ func newImageProtocolTestContext(responseFormat string) (*gin.Context, *httptest
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", strings.NewReader(`{}`))
 	common.SetContextKey(c, constant.ContextKeyUserId, 71)
 	common.SetContextKey(c, constant.ContextKeyTokenId, 81)
-	common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
 	c.Set("resolved_task_model", "image-model")
 	value := map[string]any{"model": "image-model", "prompt": "a cat", "n": 2}
 	if responseFormat != "" {

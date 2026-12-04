@@ -33,7 +33,6 @@ import type {
   ApiResponse,
   OrgDepartment,
   OrgTeam,
-  Project,
 } from './types'
 
 // A step-up proof is single-use, so the request carrying it must never be
@@ -198,6 +197,66 @@ export async function resetUserTwoFA(
 }
 
 /**
+ * Reset accumulated usage for the selected users. Usage logs are kept.
+ */
+export async function resetUserUsage(ids: string[]): Promise<ApiResponse> {
+  const res = await api.post('/api/user/manage/reset-usage', { ids })
+  return res.data
+}
+
+/**
+ * Reset accumulated usage for every user. Usage logs are kept.
+ */
+export async function resetAllUserUsage(): Promise<
+  ApiResponse<{ users_reset: number }>
+> {
+  const res = await api.post('/api/user/manage/reset-usage/all')
+  return res.data
+}
+
+export interface UsageResetSettings {
+  enabled: boolean
+  intervalHours: number
+}
+
+/**
+ * Read the global scheduled usage reset settings.
+ */
+export async function getUsageResetSettings(): Promise<UsageResetSettings> {
+  const res =
+    await api.get<ApiResponse<Array<{ key: string; value: string }>>>(
+      '/api/option/'
+    )
+  const options =
+    requireServerSuccess(res.data).data ?? []
+  const read = (key: string) =>
+    options.find((option) => option.key === key)?.value
+  return {
+    enabled: read('UsageResetEnabled') === 'true',
+    intervalHours: Number(read('UsageResetIntervalHours') || 720),
+  }
+}
+
+/**
+ * Persist the global scheduled usage reset settings.
+ */
+export async function updateUsageResetSettings(
+  enabled: boolean,
+  intervalHours: number
+): Promise<void> {
+  const enabledRes = await api.put<ApiResponse<null>>('/api/option/', {
+    key: 'UsageResetEnabled',
+    value: String(enabled),
+  })
+  requireServerSuccess(enabledRes.data)
+  const intervalRes = await api.put<ApiResponse<null>>('/api/option/', {
+    key: 'UsageResetIntervalHours',
+    value: String(intervalHours),
+  })
+  requireServerSuccess(intervalRes.data)
+}
+
+/**
  * Get all available groups
  */
 export async function getGroups(): Promise<ApiResponse<string[]>> {
@@ -241,6 +300,7 @@ export async function updateUserOrganization(
 export async function createDepartment(payload: {
   name: string
   description?: string
+  group?: string
 }): Promise<ApiResponse> {
   const res = await api.post('/api/organization/departments', payload)
   return res.data
@@ -250,9 +310,16 @@ export async function updateDepartment(payload: {
   id: number
   name: string
   description?: string
+  group?: string
 }): Promise<ApiResponse> {
   const res = await api.put('/api/organization/departments', payload)
   return res.data
+}
+
+export async function getGroupNames(): Promise<string[]> {
+  const res = await api.get('/api/group/')
+  requireServerSuccess(res.data)
+  return res.data?.data ?? []
 }
 
 export async function deleteDepartment(id: number): Promise<ApiResponse> {
@@ -299,76 +366,6 @@ export async function setTeamStatus(
   status: number
 ): Promise<ApiResponse> {
   const res = await api.put(`/api/organization/teams/${id}/status`, { status })
-  return res.data
-}
-
-export async function getProjects(): Promise<Project[]> {
-  const res = await api.get('/api/organization/projects')
-  requireServerSuccess(res.data)
-  return res.data?.data ?? []
-}
-
-export async function createProject(payload: {
-  name: string
-  description?: string
-  department_id: number
-  owner_user_id?: string
-}): Promise<ApiResponse> {
-  const res = await api.post('/api/organization/projects', payload)
-  return res.data
-}
-
-export async function updateProject(payload: {
-  id: number
-  name: string
-  description?: string
-  owner_user_id?: string
-}): Promise<ApiResponse> {
-  const res = await api.put('/api/organization/projects', payload)
-  return res.data
-}
-
-export async function setProjectStatus(
-  id: number,
-  status: number
-): Promise<ApiResponse> {
-  const res = await api.put(`/api/organization/projects/${id}/status`, {
-    status,
-  })
-  return res.data
-}
-
-export async function deleteProject(id: number): Promise<ApiResponse> {
-  const res = await api.delete(`/api/organization/projects/${id}`)
-  return res.data
-}
-
-export async function addProjectMember(
-  id: number,
-  payload: { user_id: string; role?: string }
-): Promise<ApiResponse> {
-  const res = await api.post(`/api/organization/projects/${id}/members`, payload)
-  return res.data
-}
-
-export async function removeProjectMember(
-  id: number,
-  userId: string
-): Promise<ApiResponse> {
-  const res = await api.delete(
-    `/api/organization/projects/${id}/members/${userId}`
-  )
-  return res.data
-}
-
-export async function allocateProjectQuota(
-  id: number,
-  payload: { amount: number; remark?: string }
-): Promise<ApiResponse> {
-  const res = await api.post(
-    `/api/organization/quotas/projects/${id}/allocate`,
-    payload
-  )
   return res.data
 }
 

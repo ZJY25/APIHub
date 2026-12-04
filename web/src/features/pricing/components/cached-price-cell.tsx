@@ -24,7 +24,6 @@ import { useSystemConfigStore } from '@/stores/system-config-store'
 import { DEFAULT_TOKEN_UNIT } from '../constants'
 import { useBillingTime } from '../hooks/use-billing-time'
 import {
-  getDynamicDisplayGroupRatio,
   getDynamicPricingSummary,
   isUnconfiguredTaskUsageModel,
 } from '../lib/dynamic-price'
@@ -43,7 +42,6 @@ export function CachedPriceCell(props: {
     priceRate = 1,
     usdExchangeRate = 1,
     showRechargePrice = false,
-    selectedGroup,
   } = props.options
 
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
@@ -59,7 +57,6 @@ export function CachedPriceCell(props: {
         showRechargePrice,
         priceRate,
         usdExchangeRate,
-        groupRatioMultiplier: getDynamicDisplayGroupRatio(model, selectedGroup),
       }),
     // Currency is read indirectly by the price formatter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -69,7 +66,6 @@ export function CachedPriceCell(props: {
       showRechargePrice,
       priceRate,
       usdExchangeRate,
-      selectedGroup,
       billingTime,
       currency,
     ]
@@ -135,8 +131,7 @@ export function CachedPriceCell(props: {
       tokenUnit,
       showRechargePrice,
       priceRate,
-      usdExchangeRate,
-      selectedGroup
+      usdExchangeRate
     )
   )
 

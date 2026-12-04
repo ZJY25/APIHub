@@ -26,7 +26,6 @@ export const MAX_LOADED_MESSAGE_CHARS = 40_000
 
 export const playgroundConfigSchema = z.object({
   model: z.string().optional(),
-  group: z.string().optional(),
   temperature: z.number().optional(),
   top_p: z.number().optional(),
   max_tokens: z.number().optional(),
@@ -35,6 +34,8 @@ export const playgroundConfigSchema = z.object({
   seed: z.number().nullable().optional(),
   stream: z.boolean().optional(),
 })
+
+export const selectedTokenIdSchema = z.number().int().positive()
 
 export const parameterEnabledSchema = z.object({
   temperature: z.boolean().optional(),

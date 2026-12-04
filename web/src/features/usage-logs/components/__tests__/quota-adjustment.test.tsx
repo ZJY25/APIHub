@@ -133,7 +133,11 @@ describe('quota adjustment log localization', () => {
 
   beforeEach(() => {
     useSystemConfigStore.getState().setConfig({
-      currency: { ...DEFAULT_CURRENCY_CONFIG },
+      currency: {
+        ...DEFAULT_CURRENCY_CONFIG,
+        quotaDisplayType: 'USD',
+        usdExchangeRate: 1,
+      },
     })
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -173,7 +177,6 @@ describe('quota adjustment log localization', () => {
         channel: 0,
         channel_name: '',
         token_id: 0,
-        group: '',
         ip: '',
         request_id: 'quota-request',
         upstream_request_id: '',

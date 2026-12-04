@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
 import {
+  formatLogQuota,
   formatQuota,
   getEditableQuotaStep,
   parseQuotaFromDollars,
@@ -59,5 +60,19 @@ describe('quota currency precision', () => {
   test('returns a one-cent input step and two-decimal editable amount', () => {
     expect(getEditableQuotaStep()).toBe(0.01)
     expect(quotaUnitsToEditableAmount(845890)).toBe(12.35)
+  })
+
+  test('formats log amounts with the same two decimals as balance displays', () => {
+    useSystemConfigStore.getState().setConfig({
+      currency: { ...cnyConfig, quotaDisplayType: 'USD', usdExchangeRate: 1 },
+    })
+
+    expect(formatLogQuota(845890)).toContain('1.69')
+    expect(formatLogQuota(845890)).not.toContain('1.6918')
+  })
+
+  test('does not expose currency round-trip tails in log amounts', () => {
+    expect(formatLogQuota(205479)).not.toContain('2.9999')
+    expect(formatLogQuota(205479)).toContain('3')
   })
 })

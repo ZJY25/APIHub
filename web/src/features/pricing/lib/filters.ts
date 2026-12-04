@@ -71,17 +71,6 @@ export function filterByVendor(
   return models.filter((m) => m.vendor_name === vendor)
 }
 
-/**
- * Filter models by group
- */
-export function filterByGroup(
-  models: PricingModel[],
-  group: string
-): PricingModel[] {
-  if (group === FILTER_ALL) return models
-  return models.filter((m) => m.enable_groups?.includes(group))
-}
-
 /** Pricing category of the active configuration, shared by filters and counts. */
 export function getModelQuotaType(
   model: PricingModel
@@ -232,7 +221,6 @@ export function filterAndSortModels(
   filters: {
     search: string
     vendor: string
-    group: string
     quotaType: string
     endpointType: string
     tag: string
@@ -241,7 +229,6 @@ export function filterAndSortModels(
 ): PricingModel[] {
   let result = filterBySearch(models, filters.search)
   result = filterByVendor(result, filters.vendor)
-  result = filterByGroup(result, filters.group)
   result = filterByQuotaType(result, filters.quotaType)
   result = filterByEndpointType(result, filters.endpointType)
   result = filterByTag(result, filters.tag)

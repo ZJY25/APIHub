@@ -25,7 +25,7 @@ const legacyConsoleRoutes: Record<string, string> = {
   '/console/channel': '/channels',
   '/console/token': '/keys',
   '/console/playground': '/playground',
-  '/console/redemption': '/redemption-codes',
+  '/console/redemption': '/dashboard',
   '/console/user': '/users',
   '/console/personal': '/profile',
   '/console/log': '/usage-logs',
@@ -78,7 +78,7 @@ export function resolveLegacyRoute(rawHref: string): string | null {
     return buildTargetHref('/403', source)
   }
   if (pathname === '/console/topup') {
-    return buildTargetHref('/wallet', source)
+    return buildTargetHref('/profile', source)
   }
   if (pathname === '/console/setting') {
     const tab = source.searchParams.get('tab') ?? ''
@@ -89,8 +89,7 @@ export function resolveLegacyRoute(rawHref: string): string | null {
     return buildTargetHref('/dashboard', source)
   }
   if (pathname.startsWith('/console/chat/')) {
-    const chatID = pathname.slice('/console/chat/'.length)
-    return buildTargetHref(chatID ? `/chat/${chatID}` : '/dashboard', source)
+    return buildTargetHref('/dashboard', source)
   }
 
   const target = legacyConsoleRoutes[pathname]

@@ -57,10 +57,6 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 	if info.PriceData.ModelRatio > 0 {
 		other.SetPublic("model_ratio", info.PriceData.ModelRatio)
 	}
-	other.SetPublic("group_ratio", info.PriceData.GroupRatioInfo.GroupRatio)
-	if info.PriceData.GroupRatioInfo.HasSpecialRatio {
-		other.SetPublic("user_group_ratio", info.PriceData.GroupRatioInfo.GroupSpecialRatio)
-	}
 	if info.IsModelMapped {
 		other.SetPublic("is_model_mapped", true)
 		other.SetPublic("upstream_model_name", info.UpstreamModelName)
@@ -85,7 +81,6 @@ func LogTaskConsumption(c *gin.Context, info *relaycommon.RelayInfo, task *model
 		Quota:     info.PriceData.Quota,
 		Content:   logContent,
 		TokenId:   info.TokenId,
-		Group:     info.UsingGroup,
 		Other:     other,
 	})
 	model.UpdateUserUsedQuotaAndRequestCount(info.UserId, info.PriceData.Quota)
@@ -107,15 +102,12 @@ func resolveTokenKey(ctx context.Context, tokenId int, taskID string) string {
 	return token.Key
 }
 
-// taskIsSubscription 判断任务是否通过订阅计费。
-func taskIsSubscription(task *model.Task) bool {
-	return task.PrivateData.BillingSource == BillingSourceSubscription && task.PrivateData.SubscriptionId > 0
-}
-
-// taskAdjustFunding 调整任务的资金来源（钱包或订阅），delta > 0 表示扣费，delta < 0 表示退还。
+// taskAdjustFunding 调整任务的资金来源，delta > 0 表示扣费，delta < 0 表示退还。
 func taskAdjustFunding(task *model.Task, delta int) error {
-	if taskIsSubscription(task) {
-		return model.PostConsumeUserSubscriptionDelta(task.PrivateData.SubscriptionId, int64(delta))
+	// An inheriting member's task is funded by the pool recorded at submission;
+	// the wallet must stay untouched for the whole task lifecycle.
+	if task.PrivateData.OrgQuotaScope != "" {
+		return model.AdjustOrgQuotaUsed(task.PrivateData.OrgQuotaScope, task.PrivateData.OrgQuotaScopeId, int64(delta))
 	}
 	if delta > 0 {
 		return model.DecreaseUserQuota(task.UserId, delta, false)
@@ -154,7 +146,6 @@ func taskBillingOther(task *model.Task) *model.LogOther {
 		if bc.ModelRatio > 0 {
 			other.SetPublic("model_ratio", bc.ModelRatio)
 		}
-		other.SetPublic("group_ratio", bc.GroupRatio)
 		if priceData := taskBillingContextPriceData(bc); priceData != nil {
 			for k, v := range priceData.OtherRatios() {
 				if !other.SetPublic(k, v) {
@@ -215,6 +206,15 @@ func taskDeliveredInline(c *gin.Context, task *model.Task) bool {
 func appendTaskLogInfo(task *model.Task, other *model.LogOther) {
 	if task == nil || other == nil {
 		return
+	}
+	// An inheriting member's task is funded by a shared pool; record which one
+	// and how much it had left so an exhausted budget can be audited.
+	if task.PrivateData.OrgQuotaScope != "" {
+		other.SetAdmin("org_scope", task.PrivateData.OrgQuotaScope)
+		other.SetAdmin("org_id", task.PrivateData.OrgQuotaScopeId)
+		if remaining, err := model.GetOrgQuotaPoolRemaining(task.PrivateData.OrgQuotaScope, task.PrivateData.OrgQuotaScopeId); err == nil {
+			other.SetAdmin("org_remaining", remaining)
+		}
 	}
 	if task.TaskID != "" {
 		other.SetPublic("task_id", task.TaskID)
@@ -290,7 +290,6 @@ func RefundTaskQuota(ctx context.Context, task *model.Task, reason string) bool 
 		ModelName: taskModelName(task),
 		Quota:     quota,
 		TokenId:   task.PrivateData.TokenId,
-		Group:     task.Group,
 		Other:     other,
 	})
 
@@ -370,7 +369,6 @@ func RecalculateTaskQuota(ctx context.Context, task *model.Task, actualQuota int
 		ModelName: taskModelName(task),
 		Quota:     logQuota,
 		TokenId:   task.PrivateData.TokenId,
-		Group:     task.Group,
 		Other:     other,
 		NodeName:  task.PrivateData.NodeName,
 	})
@@ -386,37 +384,11 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 
 	modelName := taskModelName(task)
 
-	// 获取模型价格和倍率
+	// 获取模型倍率
 	modelRatio, hasRatioSetting, _ := ratio_setting.GetModelRatio(modelName)
 	// 只有配置了倍率(非固定价格)时才按 token 重新计费
 	if !hasRatioSetting || modelRatio <= 0 {
 		return false
-	}
-
-	// 获取用户和组的倍率信息
-	group := task.Group
-	var user *model.User
-	if loaded, err := model.GetUserById(task.UserId, false); err == nil {
-		user = loaded
-	}
-	if group == "" {
-		if user == nil || user.Group == "" {
-			return false
-		}
-		group = user.Group
-	}
-	if group == "" {
-		return false
-	}
-
-	groupRatio := ratio_setting.GetGroupRatio(group)
-	finalGroupRatio := groupRatio
-	userGroup := group
-	if user != nil && user.Group != "" {
-		userGroup = user.Group
-	}
-	if userGroupRatio, ok := ratio_setting.GetGroupGroupRatio(userGroup, group); ok {
-		finalGroupRatio = userGroupRatio
 	}
 
 	// 计算 OtherRatios 乘积（视频折扣、时长等）
@@ -425,13 +397,12 @@ func RecalculateTaskQuotaByTokens(ctx context.Context, task *model.Task, totalTo
 		otherMultiplier = priceData.OtherRatioMultiplier()
 	}
 
-	// 计算实际应扣费额度: totalTokens * modelRatio * groupRatio * otherMultiplier（饱和转换，防止溢出成负数）
-	actualQuota, clamp := common.QuotaFromFloatChecked(float64(totalTokens) * modelRatio * finalGroupRatio * otherMultiplier)
+	// 计算实际应扣费额度: totalTokens * modelRatio * otherMultiplier（饱和转换，防止溢出成负数）
+	actualQuota, clamp := common.QuotaFromFloatChecked(float64(totalTokens) * modelRatio * otherMultiplier)
 
-	reason := common.NewMessage("Recalculated from tokens: tokens {{tokens}}, model ratio {{model_ratio}}, group ratio {{group_ratio}}, other multiplier {{other_multiplier}}", map[string]any{
+	reason := common.NewMessage("Recalculated from tokens: tokens {{tokens}}, model ratio {{model_ratio}}, other multiplier {{other_multiplier}}", map[string]any{
 		"tokens":           totalTokens,
 		"model_ratio":      fmt.Sprintf("%.2f", modelRatio),
-		"group_ratio":      fmt.Sprintf("%.2f", finalGroupRatio),
 		"other_multiplier": fmt.Sprintf("%.4f", otherMultiplier),
 	})
 	RecalculateTaskQuota(ctx, task, actualQuota, reason, clamp)

@@ -99,7 +99,7 @@ describe('shared status query deduplication', () => {
           STATUS_QUERY_KEY,
           {
             system_name: 'old',
-            HeaderNavModules: { pricing: false, rankings: false },
+            HeaderNavModules: { rankings: false },
           },
           { updatedAt: Date.now() - 600_000 }
         )
@@ -107,7 +107,6 @@ describe('shared status query deduplication', () => {
       const status = {
         system_name: 'shared',
         HeaderNavModules: {
-          pricing: { enabled: true, requireAuth: true },
           rankings: { enabled: true, requireAuth: false },
         },
       }
@@ -121,7 +120,7 @@ describe('shared status query deduplication', () => {
       }
       let guardsResolved = false
       const guards = Promise.all([
-        getModuleAccessForGuard(queryClient, 'pricing'),
+        getModuleAccessForGuard(queryClient, 'rankings'),
         getModuleAccessForGuard(queryClient, 'rankings'),
       ]).then((result) => {
         guardsResolved = true
@@ -134,7 +133,7 @@ describe('shared status query deduplication', () => {
       expect(guardsResolved).toBe(false)
       resolveStatus({ data: { success: true, data: status } })
       expect(await guards).toEqual([
-        { enabled: true, requireAuth: true },
+        { enabled: true, requireAuth: false },
         { enabled: true, requireAuth: false },
       ])
       await waitFor(() =>
@@ -183,19 +182,9 @@ describe('shared status query deduplication', () => {
 describe('module guard status freshness', () => {
   test.each([
     {
-      module: 'pricing',
-      before: { enabled: false, requireAuth: false },
-      after: { enabled: true, requireAuth: false },
-    },
-    {
       module: 'rankings',
       before: { enabled: true, requireAuth: false },
       after: { enabled: false, requireAuth: false },
-    },
-    {
-      module: 'pricing',
-      before: { enabled: true, requireAuth: false },
-      after: { enabled: true, requireAuth: true },
     },
     {
       module: 'rankings',
@@ -226,16 +215,16 @@ describe('module guard status freshness', () => {
   test('reuses fresh access but refreshes explicitly invalidated access', async () => {
     const queryClient = createQueryClient()
     queryClient.setQueryData(STATUS_QUERY_KEY, {
-      HeaderNavModules: { pricing: false },
+      HeaderNavModules: { rankings: false },
     })
     stubStatusEndpoint('updated')
-    expect(await getModuleAccessForGuard(queryClient, 'pricing')).toEqual({
+    expect(await getModuleAccessForGuard(queryClient, 'rankings')).toEqual({
       enabled: false,
       requireAuth: false,
     })
     expect(statusRequests).toHaveLength(0)
     await queryClient.invalidateQueries({ queryKey: STATUS_QUERY_KEY })
-    expect(await getModuleAccessForGuard(queryClient, 'pricing')).toEqual({
+    expect(await getModuleAccessForGuard(queryClient, 'rankings')).toEqual({
       enabled: true,
       requireAuth: false,
     })
@@ -249,14 +238,14 @@ describe('module guard status freshness', () => {
       if (cacheState === 'stale') {
         queryClient.setQueryData(
           STATUS_QUERY_KEY,
-          { HeaderNavModules: { pricing: true } },
+          { HeaderNavModules: { rankings: true } },
           { updatedAt: Date.now() - 600_000 }
         )
       }
       apiClient.get = async () => {
         throw new Error('Status unavailable')
       }
-      expect(await getModuleAccessForGuard(queryClient, 'pricing')).toEqual({
+      expect(await getModuleAccessForGuard(queryClient, 'rankings')).toEqual({
         enabled: false,
         requireAuth: true,
       })

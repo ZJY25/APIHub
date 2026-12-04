@@ -2,6 +2,8 @@ package model
 
 import (
 	"math"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +20,6 @@ func createReserveTestUser(t *testing.T, quota int) User {
 		Password:    "unused-password-hash",
 		Role:        common.RoleCommonUser,
 		Status:      common.UserStatusEnabled,
-		Group:       "default",
 		AuthVersion: 1,
 		Quota:       quota,
 		AffCode:     "reserve-aff-" + common.GetRandomString(8),
@@ -101,6 +102,68 @@ func TestTryReserveQuotaWithoutRedis(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, reserved)
 	assert.Equal(t, 55, getTokenFromDB(t, token.Id).RemainQuota)
+}
+
+func TestConcurrentQuotaReserveNeverOverspends(t *testing.T) {
+	truncateTables(t)
+	resetBatchUpdateTestState(t)
+	oldRedisEnabled := common.RedisEnabled
+	common.RedisEnabled = false
+	t.Cleanup(func() { common.RedisEnabled = oldRedisEnabled })
+
+	const (
+		goroutines = 200
+		amount     = 10
+		balance    = 1000
+		wantWins   = balance / amount
+	)
+
+	runConcurrentReserve := func(t *testing.T, reserve func() (bool, error)) int64 {
+		t.Helper()
+		var wins atomic.Int64
+		errCh := make(chan error, goroutines)
+		var wg sync.WaitGroup
+		wg.Add(goroutines)
+		for range goroutines {
+			go func() {
+				defer wg.Done()
+				ok, err := reserve()
+				if err != nil {
+					errCh <- err
+					return
+				}
+				if ok {
+					wins.Add(1)
+				}
+			}()
+		}
+		wg.Wait()
+		close(errCh)
+		for err := range errCh {
+			require.NoError(t, err)
+		}
+		return wins.Load()
+	}
+
+	t.Run("user wallet", func(t *testing.T) {
+		user := createReserveTestUser(t, balance)
+		wins := runConcurrentReserve(t, func() (bool, error) {
+			return TryReserveUserQuota(user.Id, amount)
+		})
+		assert.Equal(t, int64(wantWins), wins)
+		assert.Equal(t, 0, getUserQuotaFromDB(t, user.Id))
+	})
+
+	t.Run("token", func(t *testing.T) {
+		token := createReserveTestToken(t, balance)
+		wins := runConcurrentReserve(t, func() (bool, error) {
+			return TryReserveTokenQuota(token.Id, token.Key, amount, false)
+		})
+		assert.Equal(t, int64(wantWins), wins)
+		stored := getTokenFromDB(t, token.Id)
+		assert.Equal(t, 0, stored.RemainQuota)
+		assert.Equal(t, balance, stored.UsedQuota)
+	})
 }
 
 func TestRedisBatchReserveNeverFallsBackToStaleDatabaseBalance(t *testing.T) {

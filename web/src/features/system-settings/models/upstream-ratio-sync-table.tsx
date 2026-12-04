@@ -289,7 +289,7 @@ export function UpstreamRatioSyncTable(props: UpstreamRatioSyncTableProps) {
             {t('Show models with matching prices')}
           </label>
           <span className='text-muted-foreground text-xs sm:ml-auto'>
-            USD / {t('1M token')}
+            {props.currency?.label ?? 'USD'} / {t('1M token')}
           </span>
         </div>
         {content}

@@ -60,7 +60,7 @@ afterEach(() => {
   useAuthStore.getState().auth.reset()
 })
 
-it('department managers can manage a member but cannot promote or delete', async () => {
+it('department managers can manage a member but cannot change roles or delete', async () => {
   renderRowActions({
     id: '3',
     username: 'dept-manager',
@@ -77,6 +77,9 @@ it('department managers can manage a member but cannot promote or delete', async
   ).toBeInTheDocument()
   expect(
     screen.queryByRole('menuitem', { name: 'Promote' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'Demote' })
   ).not.toBeInTheDocument()
   expect(
     screen.queryByRole('menuitem', { name: 'Delete' })

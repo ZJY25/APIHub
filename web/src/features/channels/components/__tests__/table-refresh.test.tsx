@@ -58,7 +58,7 @@ function channel(name: string): Channel {
     balance: 0,
     balance_updated_time: 0,
     models: 'gpt-4o',
-    group: 'vip',
+    department_ids: [],
     used_quota: 0,
     other_info: '',
     remark: '',

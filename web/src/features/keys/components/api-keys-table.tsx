@@ -41,7 +41,8 @@ import {
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { createServerError } from '@/lib/server-error-message'
+import { getUserModels } from '@/lib/api'
+import { createServerError, requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
 
 import { getApiKeys, searchApiKeys } from '../api'
@@ -102,10 +103,12 @@ function ApiKeysMobileList({
   table,
   isLoading,
   now,
+  availableModels,
 }: {
   table: TanstackTable<ApiKey>
   isLoading: boolean
   now: number
+  availableModels?: string[]
 }) {
   const { t } = useTranslation()
   const rows = table.getRowModel().rows
@@ -137,9 +140,6 @@ function ApiKeysMobileList({
       {rows.map((row) => {
         const apiKey = row.original
         const statusConfig = API_KEY_STATUSES[apiKey.status]
-        const groupCell = row
-          .getAllCells()
-          .find((cell) => cell.column.id === 'group')
         const expiryCell = row
           .getAllCells()
           .find((cell) => cell.column.id === 'expired_time')
@@ -176,18 +176,15 @@ function ApiKeysMobileList({
             </div>
 
             <div className='min-w-0 space-y-3 py-1'>
-              <div className='min-w-0'>
-                {groupCell &&
-                  flexRender(
-                    groupCell.column.columnDef.cell,
-                    groupCell.getContext()
-                  )}
-              </div>
               <ApiKeyQuotaCell apiKey={apiKey} now={now} variant='card' />
             </div>
 
             <div className='flex flex-wrap items-center gap-x-5 gap-y-1'>
-              <ModelLimitsCell apiKey={apiKey} detailsTrigger='click' />
+              <ModelLimitsCell
+                apiKey={apiKey}
+                availableModels={availableModels}
+                detailsTrigger='click'
+              />
               <IpRestrictionsCell apiKey={apiKey} detailsTrigger='click' />
             </div>
 
@@ -219,7 +216,14 @@ export function ApiKeysTable() {
   const { t } = useTranslation()
   const { refreshTrigger } = useApiKeys()
   const [now, setNow] = useState(() => Date.now())
-  const columns = useApiKeysColumns(now)
+  // Models every key of this user can reach unless the key narrows them down.
+  const { data: userModelsData } = useQuery({
+    queryKey: ['user-models'],
+    queryFn: async () => requireServerSuccess(await getUserModels()),
+    staleTime: 5 * 60 * 1000,
+  })
+  const availableModels = userModelsData?.data
+  const columns = useApiKeysColumns(now, availableModels)
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -372,7 +376,12 @@ export function ApiKeysTable() {
         ],
       }}
       mobile={
-        <ApiKeysMobileList table={table} isLoading={isLoading} now={now} />
+        <ApiKeysMobileList
+          table={table}
+          isLoading={isLoading}
+          now={now}
+          availableModels={availableModels}
+        />
       }
       getRowClassName={(row) =>
         isDisabledApiKeyRow(row.original) ? DISABLED_ROW_DESKTOP : undefined

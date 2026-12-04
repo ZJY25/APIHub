@@ -42,6 +42,23 @@ func configureEmailDelivery(t *testing.T, options map[string]string) {
 	})
 }
 
+// The test-email action must reject a malformed recipient before any provider
+// is contacted, so an administrator gets a clear error instead of a send.
+func TestSendTestEmailRejectsInvalidRecipient(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	configureEmailDelivery(t, map[string]string{})
+	for _, body := range []string{`{}`, `{"email":"   "}`, `{"email":"not-an-email"}`} {
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/option/email/test", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+
+		SendTestEmail(c)
+
+		assert.Contains(t, recorder.Body.String(), `"success":false`)
+	}
+}
+
 func TestResendDeliversThroughSelectedProvider(t *testing.T) {
 	configureEmailDelivery(t, map[string]string{"EmailProvider": "resend", "ResendApiKey": "test-key", "ResendFrom": "New API <sender@example.com>"})
 	calls := 0

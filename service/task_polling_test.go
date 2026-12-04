@@ -348,7 +348,6 @@ func TestUpdateBatchTasksSettlesTieredUsageForTerminalStates(t *testing.T) {
 			task.PrivateData.BillingContext.TieredSnapshot = &billingexpr.BillingSnapshot{
 				ExprString:       expression,
 				ExprHash:         billingexpr.ExprHashString(expression),
-				GroupRatio:       1,
 				QuotaPerUnit:     1_000,
 				ExprVersion:      1,
 				TaskUsageBilling: true,
@@ -413,7 +412,6 @@ func TestUpdateBatchTasksRefundsFailedTieredTask(t *testing.T) {
 	task.PrivateData.BillingContext.TieredSnapshot = &billingexpr.BillingSnapshot{
 		ExprString:       expression,
 		ExprHash:         billingexpr.ExprHashString(expression),
-		GroupRatio:       1,
 		QuotaPerUnit:     1_000,
 		ExprVersion:      1,
 		TaskUsageBilling: true,

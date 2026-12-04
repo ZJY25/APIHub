@@ -81,17 +81,6 @@ func loadRoleAssignments(db *gorm.DB) error {
 			}
 		}
 	}
-	if db.Migrator().HasTable(&model.Project{}) {
-		var rows []struct {
-			Id            int
-			PolicyVersion int
-		}
-		if err := db.Model(&model.Project{}).Select("id", "policy_version").Scan(&rows).Error; err == nil {
-			for _, row := range rows {
-				versions[orgUnitVersionKey("project", row.Id)] = int64(row.PolicyVersion)
-			}
-		}
-	}
 	roleAssignmentsMu.Lock()
 	roleAssignments = next
 	orgProfiles = profiles

@@ -45,7 +45,6 @@ import { getModelChannelState } from '../lib/model-utils'
 import type { Model, Vendor } from '../types'
 import { DataTableRowActions } from './data-table-row-actions'
 import { DescriptionCell } from './description-cell'
-import { ModelSquareStatus } from './model-square-status'
 import { useModels } from './models-provider'
 
 const EMPTY_VENDORS: Vendor[] = []
@@ -189,6 +188,7 @@ export function useModelsColumns(
               }}
             >
               <ModelPriceCell
+                variant='compact'
                 model={modelPricingDisplay(
                   entry ?? {
                     model_name: row.original.model_name,
@@ -203,16 +203,8 @@ export function useModelsColumns(
         },
       },
       {
-        accessorKey: 'square_state',
-        header: t('Model square visibility'),
-        size: 115,
-        enableSorting: false,
-        meta: { mobileBadge: true },
-        cell: ({ row }) => <ModelSquareStatus model={row.original} />,
-      },
-      {
         id: 'connections',
-        header: t('Channels and groups'),
+        header: t('Channels'),
         size: 180,
         enableSorting: false,
         cell: ({ row }) => {
@@ -230,9 +222,8 @@ export function useModelsColumns(
                     />
                   }
                 >
-                  {t('Channels {{channels}} · Groups {{groups}}', {
+                  {t('Channels {{channels}}', {
                     channels: row.original.bound_channels?.length ?? 0,
-                    groups: row.original.enable_groups?.length ?? 0,
                   })}
                 </TooltipTrigger>
                 <TooltipContent role='tooltip'>
@@ -289,11 +280,11 @@ export function useModelsColumns(
       },
       {
         accessorKey: 'status',
-        header: t('Display policy'),
+        header: t('Status'),
         enableHiding: false,
         enableSorting: false,
         cell: ({ row }) =>
-          row.original.status === 1 ? t('Allowed') : t('Not listed'),
+          row.original.status === 1 ? t('Enabled') : t('Disabled'),
       },
       {
         accessorKey: 'id',

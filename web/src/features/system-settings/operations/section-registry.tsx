@@ -66,6 +66,11 @@ const OPERATIONS_SECTIONS = [
         defaultValues={{
           QuotaRemindEnabled: settings.QuotaRemindEnabled,
           QuotaRemindThreshold: settings.QuotaRemindThreshold,
+          QuotaRemindScanEnabled: settings.QuotaRemindScanEnabled,
+          ChannelBalanceAlertEnabled: settings.ChannelBalanceAlertEnabled,
+          ChannelBalanceAlertThreshold: settings.ChannelBalanceAlertThreshold,
+          BalanceAlertScanIntervalHours:
+            settings.BalanceAlertScanIntervalHours,
           EmailProvider: settings.EmailProvider,
           ResendApiKey: settings.ResendApiKey,
           ResendKeyConfigured: settings.ResendKeyConfigured,

@@ -161,9 +161,9 @@ export const STATIC_I18N_KEYS = [
   'Metadata only',
   'Available channels: {{count}}',
   'No configured channel models match this metadata rule.',
-  'No channel is configured. This model will not appear in the model square.',
-  'No channel is currently available. This model will not appear in the model square.',
-  'Listing also depends on metadata visibility and the user’s group access.',
+  'No channel is configured for this model.',
+  'No channel is currently available for this model.',
+  'Requests are routed through the configured channels.',
   'Add metadata to all selected models first.',
 
   'Model management',
@@ -178,12 +178,10 @@ export const STATIC_I18N_KEYS = [
   'Not found upstream',
   'Upstream vendor missing',
   'Custom endpoints',
-  'Catalog visibility',
 
   // Header navigation
   'Home',
   'Console',
-  'Model Square',
   'Rankings',
   'Docs',
   'About',
@@ -422,7 +420,7 @@ export const STATIC_I18N_KEYS = [
   'Sync from the public upstream metadata repository.',
   'Upload or reference a local configuration file.',
 
-  // Subscription constants (dynamic labelKey)
+  // Duration constants (dynamic labelKey)
   'years',
   'months',
   'days',
@@ -452,11 +450,8 @@ export const STATIC_I18N_KEYS = [
   'Unbind failed',
   'This user has no bindings',
 
-  // Subscription plans
-  'Subscription Plans',
+  // Plan management
   'Subscribe Now',
-  'Purchase Subscription',
-  'My Subscriptions',
   'Plan Name',
   'Validity Period',
   'Reset Period',
@@ -470,8 +465,6 @@ export const STATIC_I18N_KEYS = [
   'Select payment method',
   'Wallet First',
   'Wallet Only',
-  'Subscription First',
-  'Subscription Only',
   'No Active',
   'No Reset',
   'Remaining',
@@ -530,9 +523,7 @@ export const STATIC_I18N_KEYS = [
   'High-risk status code retry input mismatch',
   'I confirm enabling high-risk retry',
 
-  // Subscription management
-  'Subscription Management',
-  'Subscriptions',
+  // Plan management
   'Stripe/Creem requires creating products on the third-party platform and entering the ID',
   'Create Plan',
   'Active',
@@ -542,15 +533,9 @@ export const STATIC_I18N_KEYS = [
   'Priority',
   'Payment Channel',
   'No Upgrade',
-  'Downgrade to pre-purchase group',
-  'Downgrade Group',
-  'Downgrade to this group after the subscription expires',
   'Allow wallet balance after quota used up',
   'Unlimited',
   'Update plan info',
-  'Create new subscription plan',
-  'Modify existing subscription plan configuration',
-  'Fill in the following info to create a new subscription plan',
   'Basic Info',
   'Plan Title',
   'e.g. Basic Plan',
@@ -577,8 +562,6 @@ export const STATIC_I18N_KEYS = [
   'Request failed',
   'Please enter plan title',
   'Please enter amount',
-  'No subscription plans yet',
-  'Click "Create Plan" to create your first subscription plan',
   'Confirm disable',
   'Confirm enable',
   'After disabling, it will no longer be shown to users, but historical orders are not affected. Continue?',
@@ -590,12 +573,8 @@ export const STATIC_I18N_KEYS = [
   'Disable',
   'Enable',
 
-  // User subscription management
-  'User Subscription Management',
-  'Select subscription plan',
-  'Add subscription',
+  // User plan management
   'Loading...',
-  'No subscription records',
   'Source',
   'Start',
   'End',
@@ -603,10 +582,7 @@ export const STATIC_I18N_KEYS = [
   'Delete',
   'Confirm invalidate',
   'Confirm delete',
-  'After invalidating, this subscription will be immediately deactivated. Historical records are not affected. Continue?',
-  'Deleting will permanently remove this subscription record (including benefit details). Continue?',
   'Loading failed',
-  'Please select a subscription plan',
   'Added successfully',
   'Has been invalidated',
   'Deleted',
@@ -843,8 +819,6 @@ export const STATIC_I18N_KEYS = [
   'Usage',
   'View your usage logs, statistics, tasks, and audit logs.',
   'Wallet',
-  'View balance, top-up records, subscriptions, and referral information.',
-  'Top up, pay for subscriptions, check in, and transfer referral rewards.',
   'Account security',
   'View Passkey, two-factor, and sign-in binding status.',
   'Includes changes that require security verification, such as password, two-factor settings, and account deletion.',
@@ -852,8 +826,6 @@ export const STATIC_I18N_KEYS = [
   'View users, their sign-in bindings, and permission settings.',
   'Create, edit, disable, and delete users, and reset their security settings.',
   'Billing management',
-  'View all top-up records, subscription plans, and user subscriptions.',
-  'Complete top-up orders and manage subscription plans and user subscriptions.',
   'View models and vendors, and preview upstream sync.',
   'Edit models and vendors, and sync them from upstream.',
   'Deployments',

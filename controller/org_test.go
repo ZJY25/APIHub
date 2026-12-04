@@ -42,36 +42,6 @@ func putUserOrganizationAs(
 	return response
 }
 
-func TestSetUserOrganizationKeepsUserGroupUnchanged(t *testing.T) {
-	db := setupManageUserTestDB(t)
-	require.NoError(t, db.AutoMigrate(&model.Department{}, &model.Team{}, &model.Option{}))
-	require.NoError(t, authz.Init(db))
-
-	department := model.Department{Name: "research"}
-	require.NoError(t, db.Create(&department).Error)
-	team := model.Team{DepartmentId: int(department.Id), Name: "alpha"}
-	require.NoError(t, db.Create(&team).Error)
-
-	user := &model.User{
-		Username:    "org-member",
-		Password:    "password",
-		Role:        common.RoleCommonUser,
-		Status:      common.UserStatusEnabled,
-		Group:       "default",
-		AuthVersion: 1,
-		AffCode:     "org-aff",
-	}
-	require.NoError(t, db.Create(user).Error)
-
-	response := putUserOrganization(t, int(user.Id),
-		fmt.Sprintf(`{"org_level":"","department_id":%d,"team_id":%d}`, department.Id, team.Id))
-	require.Equal(t, http.StatusOK, response.Code)
-	var reloaded model.User
-	require.NoError(t, db.First(&reloaded, user.Id).Error)
-	assert.Equal(t, "default", reloaded.Group)
-	assert.Equal(t, int(team.Id), reloaded.TeamId)
-}
-
 func TestQuotaAllocationChainEnforcesRemainingQuota(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Department{}, &model.Team{}, &model.QuotaAllocation{}))
@@ -86,7 +56,6 @@ func TestQuotaAllocationChainEnforcesRemainingQuota(t *testing.T) {
 		Password: "password",
 		Role:     common.RoleCommonUser,
 		Status:   common.UserStatusEnabled,
-		Group:    "default",
 		AffCode:  "quota-aff",
 		TeamId:   int(team.Id),
 	}
@@ -113,6 +82,143 @@ func TestQuotaAllocationChainEnforcesRemainingQuota(t *testing.T) {
 	var allocationCount int64
 	require.NoError(t, db.Model(&model.QuotaAllocation{}).Count(&allocationCount).Error)
 	assert.EqualValues(t, 3, allocationCount)
+}
+
+func TestQuotaAllOperationsZeroTheRemainder(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Department{}, &model.Team{}, &model.QuotaAllocation{}))
+
+	department := model.Department{Name: "all-department"}
+	require.NoError(t, db.Create(&department).Error)
+	team := model.Team{DepartmentId: int(department.Id), Name: "all-team"}
+	require.NoError(t, db.Create(&team).Error)
+	user := &model.User{
+		Username: "all-member",
+		Password: "password",
+		Role:     common.RoleCommonUser,
+		Status:   common.UserStatusEnabled,
+		AffCode:  "all-aff",
+		TeamId:   int(team.Id),
+	}
+	require.NoError(t, db.Create(user).Error)
+
+	// An odd amount cannot be expressed as whole cents, so the console relies on
+	// the server-side "all" path to reach an exact zero.
+	require.NoError(t, model.SetDepartmentBudget(int(department.Id), 10001, 1, ""))
+
+	applied, err := model.AllocateTeamQuotaAll(int(department.Id), int(team.Id), 1, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 10001, applied)
+	var dept model.Department
+	require.NoError(t, db.First(&dept, department.Id).Error)
+	assert.EqualValues(t, 0, dept.QuotaBudget-dept.QuotaAllocated-dept.QuotaUsed)
+
+	applied, err = model.GrantMemberQuotaAll(int(team.Id), int(user.Id), 1, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 10001, applied)
+	var grantedTeam model.Team
+	require.NoError(t, db.First(&grantedTeam, team.Id).Error)
+	assert.EqualValues(t, 0, grantedTeam.QuotaAllocated-grantedTeam.QuotaGranted-grantedTeam.QuotaUsed)
+
+	applied, err = model.RevokeMemberQuotaAll(int(team.Id), int(user.Id), 1, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 10001, applied)
+	var revokedUser model.User
+	require.NoError(t, db.First(&revokedUser, user.Id).Error)
+	assert.Equal(t, 0, revokedUser.Quota)
+
+	applied, err = model.RevokeTeamQuotaAll(int(department.Id), int(team.Id), 1, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 10001, applied)
+	require.NoError(t, db.First(&dept, department.Id).Error)
+	assert.EqualValues(t, 0, dept.QuotaAllocated)
+	assert.EqualValues(t, 10001, dept.QuotaBudget)
+
+	require.NoError(t, model.AllocateTeamQuota(int(department.Id), int(team.Id), 777, 1, ""))
+	applied, err = model.SetDepartmentBudgetAll(int(department.Id), 1, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 777, applied)
+	require.NoError(t, db.First(&dept, department.Id).Error)
+	assert.EqualValues(t, 0, dept.QuotaBudget-dept.QuotaAllocated-dept.QuotaUsed)
+}
+
+func TestQuotaBatchOperationsApplyToSelectedMembers(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Department{}, &model.Team{}, &model.QuotaAllocation{}))
+
+	department := model.Department{Name: "batch-department"}
+	require.NoError(t, db.Create(&department).Error)
+	team := model.Team{DepartmentId: int(department.Id), Name: "batch-team"}
+	require.NoError(t, db.Create(&team).Error)
+	otherTeam := model.Team{DepartmentId: int(department.Id), Name: "other-team"}
+	require.NoError(t, db.Create(&otherTeam).Error)
+
+	members := make([]*model.User, 0, 2)
+	for i := range 2 {
+		member := &model.User{
+			Username: fmt.Sprintf("batch-member-%d", i),
+			Password: "password",
+			Role:     common.RoleCommonUser,
+			Status:   common.UserStatusEnabled,
+			AffCode:  fmt.Sprintf("batch-aff-%d", i),
+			TeamId:   int(team.Id),
+		}
+		require.NoError(t, db.Create(member).Error)
+		members = append(members, member)
+	}
+	outsider := &model.User{
+		Username: "batch-outsider", Password: "password", Role: common.RoleCommonUser,
+		Status: common.UserStatusEnabled, AffCode: "batch-outsider",
+		TeamId: int(otherTeam.Id),
+	}
+	require.NoError(t, db.Create(outsider).Error)
+
+	require.NoError(t, model.SetDepartmentBudget(int(department.Id), 10000, 1, ""))
+	require.NoError(t, model.AllocateTeamQuota(int(department.Id), int(team.Id), 6000, 1, ""))
+
+	ids := []int{int(members[0].Id), int(members[1].Id)}
+	total, err := model.GrantMemberQuotaBatch(int(team.Id), ids, 1000, 1, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 2000, total)
+
+	// A batch is atomic: one member outside the team rolls the whole grant back.
+	_, err = model.GrantMemberQuotaBatch(int(team.Id), append(ids, int(outsider.Id)), 500, 1, "")
+	require.ErrorIs(t, err, model.ErrQuotaUserNotTeamMember)
+	_, err = model.GrantMemberQuotaBatch(int(team.Id), nil, 500, 1, "")
+	require.ErrorIs(t, err, model.ErrQuotaSelectionEmpty)
+	_, err = model.GrantMemberQuotaBatch(int(team.Id), ids, 2100, 1, "")
+	require.ErrorIs(t, err, model.ErrTeamQuotaExhaust)
+
+	var reloadedTeam model.Team
+	require.NoError(t, db.First(&reloadedTeam, team.Id).Error)
+	assert.EqualValues(t, 2000, reloadedTeam.QuotaGranted)
+	for _, member := range members {
+		var reloaded model.User
+		require.NoError(t, db.First(&reloaded, member.Id).Error)
+		assert.Equal(t, 1000, reloaded.Quota)
+	}
+
+	total, err = model.RevokeMemberQuotaBatch(int(team.Id), ids, 400, 1, "")
+	require.NoError(t, err)
+	assert.EqualValues(t, 800, total)
+	require.NoError(t, db.First(&reloadedTeam, team.Id).Error)
+	assert.EqualValues(t, 1200, reloadedTeam.QuotaGranted)
+
+	// Revoking more than the members can cover leaves every wallet untouched.
+	_, err = model.RevokeMemberQuotaBatch(int(team.Id), ids, 700, 1, "")
+	require.ErrorIs(t, err, model.ErrMemberQuotaInsufficient)
+	for _, member := range members {
+		var reloaded model.User
+		require.NoError(t, db.First(&reloaded, member.Id).Error)
+		assert.Equal(t, 600, reloaded.Quota)
+	}
+
+	teamParams := gin.Params{{Key: "id", Value: strconv.Itoa(int(team.Id))}}
+	body := fmt.Sprintf(`{"user_ids":["%d","%d"],"amount":100}`, members[0].Id, members[1].Id)
+	require.True(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
+		t, GrantMemberQuotaBatch, teamParams, 1, common.RoleRootUser, body)))
+	require.False(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
+		t, GrantMemberQuotaBatch, teamParams, 1, common.RoleRootUser, `{"user_ids":["abc"],"amount":100}`)))
 }
 
 func searchOrganizationUsers(t *testing.T, query string) []*model.User {
@@ -148,27 +254,27 @@ func TestDepartmentManagerOrganizationPlacementScope(t *testing.T) {
 
 	manager := &model.User{
 		Username: "placement-manager", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "place-mgr",
+		Status: common.UserStatusEnabled, AffCode: "place-mgr",
 		OrgLevel: "dept_manager", DepartmentId: int(research.Id),
 	}
 	otherManager := &model.User{
 		Username: "placement-peer", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "place-peer",
+		Status: common.UserStatusEnabled, AffCode: "place-peer",
 		OrgLevel: "dept_manager", DepartmentId: int(research.Id),
 	}
 	lead := &model.User{
 		Username: "placement-lead", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "place-lead",
+		Status: common.UserStatusEnabled, AffCode: "place-lead",
 		OrgLevel: "team_lead", DepartmentId: int(research.Id), TeamId: int(alpha.Id),
 	}
 	member := &model.User{
 		Username: "placement-member", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "place-member",
+		Status: common.UserStatusEnabled, AffCode: "place-member",
 		DepartmentId: int(research.Id), TeamId: int(alpha.Id),
 	}
 	outsider := &model.User{
 		Username: "placement-outsider", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "place-out",
+		Status: common.UserStatusEnabled, AffCode: "place-out",
 		DepartmentId: int(sales.Id),
 	}
 	for _, user := range []*model.User{manager, otherManager, lead, member, outsider} {
@@ -210,7 +316,6 @@ func TestSearchUsersFiltersByExplicitDepartmentAndTeamIncludingUnassigned(t *tes
 		user.Password = "password"
 		user.Status = common.UserStatusEnabled
 		user.Role = common.RoleCommonUser
-		user.Group = "default"
 		require.NoError(t, db.Create(user).Error)
 	}
 
@@ -227,49 +332,21 @@ func TestSearchUsersFiltersByExplicitDepartmentAndTeamIncludingUnassigned(t *tes
 	assert.Equal(t, "no-department", withoutDepartment[0].Username)
 }
 
-func TestProjectQuotaAllocationPreventsOverAllocation(t *testing.T) {
-	db := setupManageUserTestDB(t)
-	require.NoError(t, db.AutoMigrate(
-		&model.Department{}, &model.Team{}, &model.Project{}, &model.QuotaAllocation{},
-	))
-
-	department := model.Department{Name: "research"}
-	require.NoError(t, db.Create(&department).Error)
-	project := model.Project{Name: "alpha-project", DepartmentId: int(department.Id), Status: model.OrgStatusEnabled}
-	require.NoError(t, db.Create(&project).Error)
-
-	require.NoError(t, model.SetDepartmentBudget(int(department.Id), 1000, 1, ""))
-	require.NoError(t, model.AllocateProjectQuota(int(department.Id), int(project.Id), 600, 1, ""))
-	require.ErrorIs(t,
-		model.AllocateProjectQuota(int(department.Id), int(project.Id), 500, 1, ""),
-		model.ErrDepartmentQuotaExhaust)
-
-	var reloaded model.Project
-	require.NoError(t, db.First(&reloaded, project.Id).Error)
-	assert.EqualValues(t, 600, reloaded.QuotaBudget)
-	var reloadedDepartment model.Department
-	require.NoError(t, db.First(&reloadedDepartment, department.Id).Error)
-	assert.EqualValues(t, 600, reloadedDepartment.QuotaAllocated)
-}
-
 func TestQuotaRevocationRestoresDepartmentBalance(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	require.NoError(t, db.AutoMigrate(
-		&model.Department{}, &model.Team{}, &model.Project{}, &model.QuotaAllocation{},
+		&model.Department{}, &model.Team{}, &model.QuotaAllocation{},
 	))
 
 	department := model.Department{Name: "research"}
 	require.NoError(t, db.Create(&department).Error)
 	team := model.Team{DepartmentId: int(department.Id), Name: "alpha"}
 	require.NoError(t, db.Create(&team).Error)
-	project := model.Project{Name: "alpha-project", DepartmentId: int(department.Id), Status: model.OrgStatusEnabled}
-	require.NoError(t, db.Create(&project).Error)
 	user := &model.User{
 		Username: "revoke-member",
 		Password: "password",
 		Role:     common.RoleCommonUser,
 		Status:   common.UserStatusEnabled,
-		Group:    "default",
 		AffCode:  "revoke-aff",
 		TeamId:   int(team.Id),
 	}
@@ -278,7 +355,6 @@ func TestQuotaRevocationRestoresDepartmentBalance(t *testing.T) {
 	require.NoError(t, model.SetDepartmentBudget(int(department.Id), 10000, 1, ""))
 	require.NoError(t, model.AllocateTeamQuota(int(department.Id), int(team.Id), 4000, 1, ""))
 	require.NoError(t, model.GrantMemberQuota(int(team.Id), int(user.Id), 1000, 1, ""))
-	require.NoError(t, model.AllocateProjectQuota(int(department.Id), int(project.Id), 3000, 1, ""))
 
 	// A team can only return quota that has not been granted to members.
 	require.ErrorIs(t,
@@ -292,15 +368,9 @@ func TestQuotaRevocationRestoresDepartmentBalance(t *testing.T) {
 		model.ErrMemberQuotaInsufficient)
 	require.NoError(t, model.RevokeMemberQuota(int(team.Id), int(user.Id), 400, 1, ""))
 
-	// Project revocation is bounded by its unspent budget.
-	require.ErrorIs(t,
-		model.RevokeProjectQuota(int(department.Id), int(project.Id), 3500, 1, ""),
-		model.ErrProjectQuotaGrantedLower)
-	require.NoError(t, model.RevokeProjectQuota(int(department.Id), int(project.Id), 1000, 1, ""))
-
 	var reloadedDepartment model.Department
 	require.NoError(t, db.First(&reloadedDepartment, department.Id).Error)
-	assert.EqualValues(t, 4000, reloadedDepartment.QuotaAllocated)
+	assert.EqualValues(t, 2000, reloadedDepartment.QuotaAllocated)
 
 	var reloadedTeam model.Team
 	require.NoError(t, db.First(&reloadedTeam, team.Id).Error)
@@ -311,14 +381,10 @@ func TestQuotaRevocationRestoresDepartmentBalance(t *testing.T) {
 	require.NoError(t, db.First(&reloadedUser, user.Id).Error)
 	assert.Equal(t, 600, reloadedUser.Quota)
 
-	var reloadedProject model.Project
-	require.NoError(t, db.First(&reloadedProject, project.Id).Error)
-	assert.EqualValues(t, 2000, reloadedProject.QuotaBudget)
-
 	var revokedAmounts []int64
 	require.NoError(t, db.Model(&model.QuotaAllocation{}).
 		Where("amount < 0").Order("id asc").Pluck("amount", &revokedAmounts).Error)
-	assert.Equal(t, []int64{-2000, -400, -1000}, revokedAmounts)
+	assert.Equal(t, []int64{-2000, -400}, revokedAmounts)
 }
 
 func postQuotaHandler(
@@ -364,29 +430,27 @@ func quotaHandlerSucceeded(t *testing.T, recorder *httptest.ResponseRecorder) bo
 func TestQuotaAllocationFollowsRoleLevels(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	require.NoError(t, db.AutoMigrate(
-		&model.Department{}, &model.Team{}, &model.Project{}, &model.QuotaAllocation{},
+		&model.Department{}, &model.Team{}, &model.QuotaAllocation{},
 	))
 
 	department := model.Department{Name: "research"}
 	require.NoError(t, db.Create(&department).Error)
 	team := model.Team{DepartmentId: int(department.Id), Name: "alpha"}
 	require.NoError(t, db.Create(&team).Error)
-	project := model.Project{Name: "alpha-project", DepartmentId: int(department.Id), Status: model.OrgStatusEnabled}
-	require.NoError(t, db.Create(&project).Error)
 
 	manager := &model.User{
 		Username: "dept-manager", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "dept-mgr",
+		Status: common.UserStatusEnabled, AffCode: "dept-mgr",
 		OrgLevel: "dept_manager", DepartmentId: int(department.Id),
 	}
 	lead := &model.User{
 		Username: "team-lead", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "team-lead",
+		Status: common.UserStatusEnabled, AffCode: "team-lead",
 		OrgLevel: "team_lead", DepartmentId: int(department.Id), TeamId: int(team.Id),
 	}
 	member := &model.User{
 		Username: "team-member", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "team-member",
+		Status: common.UserStatusEnabled, AffCode: "team-member",
 		TeamId: int(team.Id),
 	}
 	for _, user := range []*model.User{manager, lead, member} {
@@ -403,7 +467,6 @@ func TestQuotaAllocationFollowsRoleLevels(t *testing.T) {
 	assert.False(t, leadOverview[0].QuotaVisible)
 	assert.Zero(t, leadOverview[0].QuotaBudget)
 	assert.Zero(t, leadOverview[0].QuotaRemaining)
-	assert.Empty(t, leadOverview[0].Projects)
 	require.Len(t, leadOverview[0].Teams, 1)
 	assert.True(t, leadOverview[0].Teams[0].CanManageMembers)
 
@@ -414,7 +477,6 @@ func TestQuotaAllocationFollowsRoleLevels(t *testing.T) {
 	assert.EqualValues(t, 1000, managerOverview[0].QuotaBudget)
 
 	teamParams := gin.Params{{Key: "id", Value: strconv.Itoa(int(team.Id))}}
-	projectParams := gin.Params{{Key: "id", Value: strconv.Itoa(int(project.Id))}}
 	memberParams := gin.Params{
 		{Key: "id", Value: strconv.Itoa(int(team.Id))},
 		{Key: "userId", Value: strconv.Itoa(int(member.Id))},
@@ -425,8 +487,6 @@ func TestQuotaAllocationFollowsRoleLevels(t *testing.T) {
 		t, AllocateTeamQuota, teamParams, int(lead.Id), `{"amount":100}`)))
 	require.False(t, quotaHandlerSucceeded(t, postQuotaHandler(
 		t, RevokeTeamQuota, teamParams, int(lead.Id), `{"amount":100}`)))
-	require.False(t, quotaHandlerSucceeded(t, postQuotaHandler(
-		t, AllocateProjectQuota, projectParams, int(lead.Id), `{"amount":100}`)))
 
 	// Department managers cannot grant quota to members directly.
 	require.False(t, quotaHandlerSucceeded(t, postQuotaHandler(
@@ -465,10 +525,10 @@ func quotaOverviewFor(t *testing.T, userID, role int) []quotaDepartmentResponse 
 	return payload.Data
 }
 
-func TestQuotaAllocationFallbackWhenLeadersMissing(t *testing.T) {
+func TestQuotaAllocationRootOverridesLeaders(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	require.NoError(t, db.AutoMigrate(
-		&model.Department{}, &model.Team{}, &model.Project{}, &model.QuotaAllocation{},
+		&model.Department{}, &model.Team{}, &model.QuotaAllocation{},
 	))
 
 	department := model.Department{Name: "research"}
@@ -478,24 +538,28 @@ func TestQuotaAllocationFallbackWhenLeadersMissing(t *testing.T) {
 
 	manager := &model.User{
 		Username: "fallback-manager", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "fb-manager",
+		Status: common.UserStatusEnabled, AffCode: "fb-manager",
 		OrgLevel: "dept_manager", DepartmentId: int(department.Id),
 	}
 	lead := &model.User{
 		Username: "fallback-lead", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "fb-lead",
+		Status: common.UserStatusEnabled, AffCode: "fb-lead",
 		OrgLevel: "team_lead", DepartmentId: int(department.Id), TeamId: int(team.Id),
 	}
 	member := &model.User{
 		Username: "fallback-member", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "fb-member",
+		Status: common.UserStatusEnabled, AffCode: "fb-member",
 		TeamId: int(team.Id),
 	}
 	root := &model.User{
 		Username: "fallback-root", Password: "password", Role: common.RoleRootUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "fb-root",
+		Status: common.UserStatusEnabled, AffCode: "fb-root",
 	}
-	for _, user := range []*model.User{manager, lead, member, root} {
+	admin := &model.User{
+		Username: "fallback-admin", Password: "password", Role: common.RoleAdminUser,
+		Status: common.UserStatusEnabled, AffCode: "fb-admin",
+	}
+	for _, user := range []*model.User{manager, lead, member, root, admin} {
 		require.NoError(t, db.Create(user).Error)
 	}
 	require.NoError(t, authz.Init(db))
@@ -509,35 +573,37 @@ func TestQuotaAllocationFallbackWhenLeadersMissing(t *testing.T) {
 		{Key: "userId", Value: strconv.Itoa(int(member.Id))},
 	}
 
-	// With an enabled manager and lead, the superuser cannot skip levels.
-	require.False(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
-		t, AllocateTeamQuota, teamParams, int(root.Id), common.RoleRootUser, `{"amount":100}`)))
+	// The root super administrator outranks the chart and may allocate at every
+	// level even while a manager and a lead are present.
 	overview := quotaOverviewFor(t, int(root.Id), common.RoleRootUser)
 	require.Len(t, overview, 1)
 	assert.True(t, overview[0].CanSetBudget)
-	assert.False(t, overview[0].CanManageTeams)
-	require.Len(t, overview[0].Teams, 1)
-	assert.False(t, overview[0].Teams[0].CanManageMembers)
-
-	// Without a manager, the superuser takes over the department.
-	require.NoError(t, db.Model(&model.User{}).Where("id = ?", manager.Id).
-		Update("status", common.UserStatusDisabled).Error)
-	require.True(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
-		t, AllocateTeamQuota, teamParams, int(root.Id), common.RoleRootUser, `{"amount":100}`)))
-	// The team still has a lead, so member quota stays with that lead.
-	require.False(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
-		t, GrantMemberQuota, memberParams, int(root.Id), common.RoleRootUser, `{"amount":100}`)))
-
-	// Without a lead either, the superuser covers member quota as well.
-	require.NoError(t, db.Model(&model.User{}).Where("id = ?", lead.Id).
-		Update("status", common.UserStatusDisabled).Error)
-	overview = quotaOverviewFor(t, int(root.Id), common.RoleRootUser)
-	require.Len(t, overview, 1)
 	assert.True(t, overview[0].CanManageTeams)
 	require.Len(t, overview[0].Teams, 1)
 	assert.True(t, overview[0].Teams[0].CanManageMembers)
 	require.True(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
+		t, AllocateTeamQuota, teamParams, int(root.Id), common.RoleRootUser, `{"amount":100}`)))
+	require.True(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
 		t, GrantMemberQuota, memberParams, int(root.Id), common.RoleRootUser, `{"amount":100}`)))
+
+	// A plain admin keeps following the chart and cannot skip a present manager.
+	require.False(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
+		t, AllocateTeamQuota, teamParams, int(admin.Id), common.RoleAdminUser, `{"amount":100}`)))
+
+	// Without a manager, the admin takes over the department.
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", manager.Id).
+		Update("status", common.UserStatusDisabled).Error)
+	require.True(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
+		t, AllocateTeamQuota, teamParams, int(admin.Id), common.RoleAdminUser, `{"amount":100}`)))
+	// The team still has a lead, so member quota stays with that lead.
+	require.False(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
+		t, GrantMemberQuota, memberParams, int(admin.Id), common.RoleAdminUser, `{"amount":100}`)))
+
+	// Without a lead either, the admin covers member quota as well.
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", lead.Id).
+		Update("status", common.UserStatusDisabled).Error)
+	require.True(t, quotaHandlerSucceeded(t, postQuotaHandlerAs(
+		t, GrantMemberQuota, memberParams, int(admin.Id), common.RoleAdminUser, `{"amount":100}`)))
 
 	// A present manager takes over the missing lead again.
 	require.NoError(t, db.Model(&model.User{}).Where("id = ?", manager.Id).
@@ -577,32 +643,32 @@ func TestGetUserAllowsSameRoleInsideOrganizationScope(t *testing.T) {
 
 	manager := &model.User{
 		Username: "scope-manager", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "scope-mgr",
+		Status: common.UserStatusEnabled, AffCode: "scope-mgr",
 		OrgLevel: "dept_manager", DepartmentId: int(research.Id),
 	}
 	lead := &model.User{
 		Username: "scope-lead", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "scope-lead",
+		Status: common.UserStatusEnabled, AffCode: "scope-lead",
 		OrgLevel: "team_lead", DepartmentId: int(research.Id), TeamId: int(alpha.Id),
 	}
 	member := &model.User{
 		Username: "scope-member", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "scope-member",
+		Status: common.UserStatusEnabled, AffCode: "scope-member",
 		DepartmentId: int(research.Id), TeamId: int(alpha.Id),
 	}
 	otherMember := &model.User{
 		Username: "other-member", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "other-member",
+		Status: common.UserStatusEnabled, AffCode: "other-member",
 		DepartmentId: int(research.Id), TeamId: int(beta.Id),
 	}
 	outsider := &model.User{
 		Username: "sales-member", Password: "password", Role: common.RoleCommonUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "sales-member",
+		Status: common.UserStatusEnabled, AffCode: "sales-member",
 		DepartmentId: int(sales.Id),
 	}
 	adminTarget := &model.User{
 		Username: "admin-target", Password: "password", Role: common.RoleAdminUser,
-		Status: common.UserStatusEnabled, Group: "default", AffCode: "admin-target",
+		Status: common.UserStatusEnabled, AffCode: "admin-target",
 		DepartmentId: int(research.Id), TeamId: int(alpha.Id),
 	}
 	for _, user := range []*model.User{manager, lead, member, otherMember, outsider, adminTarget} {
@@ -622,7 +688,7 @@ func TestGetUserAllowsSameRoleInsideOrganizationScope(t *testing.T) {
 func TestDisablingTeamInvalidatesCompiledOrgPolicy(t *testing.T) {
 	db := setupManageUserTestDB(t)
 	require.NoError(t, db.AutoMigrate(
-		&model.Department{}, &model.Team{}, &model.Project{}, &model.ProjectMember{},
+		&model.Department{}, &model.Team{},
 		&model.CasbinRule{}, &model.AuthzRole{}, &model.UserRole{},
 	))
 	require.NoError(t, authz.Init(db))
@@ -641,16 +707,15 @@ func TestDisablingTeamInvalidatesCompiledOrgPolicy(t *testing.T) {
 		Password:     "password",
 		Role:         common.RoleCommonUser,
 		Status:       common.UserStatusEnabled,
-		Group:        "default",
 		AffCode:      "policy-aff",
 		DepartmentId: int(department.Id),
 		TeamId:       int(team.Id),
 	}
 	require.NoError(t, db.Create(user).Error)
 
-	policy, err := authz.CompileOrgPolicy(user.Id, 0, nil)
+	policy, err := authz.CompileOrgPolicy(user.Id, nil)
 	require.NoError(t, err)
-	assert.Equal(t, model.ComposeOrgVersion(1, 1, 0), policy.Version)
+	assert.Equal(t, model.ComposeOrgVersion(1, 1), policy.Version)
 
 	response := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(response)
@@ -662,7 +727,7 @@ func TestDisablingTeamInvalidatesCompiledOrgPolicy(t *testing.T) {
 	SetTeamStatus(c)
 	require.Equal(t, http.StatusOK, response.Code)
 
-	_, err = authz.CompileOrgPolicy(user.Id, 0, nil)
+	_, err = authz.CompileOrgPolicy(user.Id, nil)
 	require.ErrorIs(t, err, authz.ErrOrgUnitDisabled)
-	assert.NotEqual(t, policy.Version, authz.LiveOrgVersion(user.Id, 0))
+	assert.NotEqual(t, policy.Version, authz.LiveOrgVersion(user.Id))
 }

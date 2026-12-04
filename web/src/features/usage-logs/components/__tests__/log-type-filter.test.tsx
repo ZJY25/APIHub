@@ -54,10 +54,10 @@ function FilterFixture() {
 }
 
 async function renderFilter() {
-  vi.spyOn(api, 'get').mockImplementation(async (url) => ({
+  vi.spyOn(api, 'get').mockImplementation(async () => ({
     data: {
       success: true,
-      data: url === '/api/user/self/groups' ? {} : { quota: 0, rpm: 0, tpm: 0 },
+      data: { quota: 0, rpm: 0, tpm: 0 },
     },
   }))
   const root = createRootRoute()

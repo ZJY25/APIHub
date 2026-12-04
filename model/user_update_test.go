@@ -36,7 +36,6 @@ func createUserBindTestUser(t *testing.T) User {
 		Password:    "unused-password-hash",
 		Role:        common.RoleCommonUser,
 		Status:      common.UserStatusEnabled,
-		Group:       "default",
 		AuthVersion: 1,
 		AffCode:     "bind-test-aff-code",
 	}
@@ -303,7 +302,6 @@ func TestUpdateUserBindColumnOnlyTouchesTheBindingColumn(t *testing.T) {
 	require.NoError(t, DB.Model(&User{}).Where("id = ?", user.Id).Updates(map[string]any{
 		"role":   common.RoleAdminUser,
 		"status": common.UserStatusEnabled,
-		"group":  "vip",
 	}).Error)
 
 	require.NoError(t, UpdateUserBindColumn(user.Id, "github_id", "gh-12345"))
@@ -313,7 +311,6 @@ func TestUpdateUserBindColumnOnlyTouchesTheBindingColumn(t *testing.T) {
 	assert.Equal(t, "gh-12345", reloaded.GitHubId)
 	assert.Equal(t, common.RoleAdminUser, reloaded.Role)
 	assert.Equal(t, common.UserStatusEnabled, reloaded.Status)
-	assert.Equal(t, "vip", reloaded.Group)
 }
 
 func TestUpdateUserBindColumnPreservesRestrictiveChange(t *testing.T) {
@@ -414,7 +411,6 @@ func createAccessTokenTestUser(t *testing.T, username string) User {
 		Password:    "unused-password-hash",
 		Role:        common.RoleCommonUser,
 		Status:      common.UserStatusEnabled,
-		Group:       "default",
 		AuthVersion: 1,
 		AffCode:     username + "-aff",
 	}

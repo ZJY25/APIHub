@@ -41,6 +41,7 @@ import { useStreamRequest } from './use-stream-request'
 interface UseChatHandlerOptions {
   config: PlaygroundConfig
   parameterEnabled: ParameterEnabled
+  apiKey: string | null
   onMessageUpdate: (updater: (prev: Message[]) => Message[]) => void
 }
 
@@ -70,6 +71,7 @@ function mergePendingStreamChunk(
 export function useChatHandler({
   config,
   parameterEnabled,
+  apiKey,
   onMessageUpdate,
 }: UseChatHandlerOptions) {
   const { t } = useTranslation()
@@ -257,6 +259,7 @@ export function useChatHandler({
       )
       void sendStreamRequest(
         payload,
+        apiKey,
         (type, chunk) => handleStreamUpdate(generation, type, chunk),
         () => handleStreamComplete(generation),
         (error, errorCode) => handleStreamError(generation, error, errorCode)
@@ -265,6 +268,7 @@ export function useChatHandler({
     [
       config,
       parameterEnabled,
+      apiKey,
       sendStreamRequest,
       discardPendingStreamUpdates,
       handleStreamUpdate,
@@ -294,7 +298,8 @@ export function useChatHandler({
         setIsRequesting(true)
         const response = await sendChatCompletion(
           payload,
-          abortController.signal
+          abortController.signal,
+          apiKey
         )
         if (
           abortController.signal.aborted ||
@@ -339,6 +344,7 @@ export function useChatHandler({
     [
       config,
       parameterEnabled,
+      apiKey,
       stopStream,
       discardPendingStreamUpdates,
       onMessageUpdate,

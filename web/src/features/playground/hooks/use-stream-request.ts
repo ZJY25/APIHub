@@ -21,6 +21,7 @@ import { SSE } from 'sse.js'
 
 import { getFreshAuthHeaders } from '@/lib/api'
 
+import { getApiKeyRequestHeaders } from '../api'
 import { API_ENDPOINTS, ERROR_MESSAGES } from '../constants'
 import {
   getStreamReadyStateError,
@@ -50,6 +51,7 @@ interface StreamRequestCallbacks {
 interface StreamRequestControllerRuntime {
   getHeaders: () => Promise<Record<string, string>>
   createSource: (
+    url: string,
     payload: ChatCompletionRequest,
     headers: Record<string, string>
   ) => StreamEventSource
@@ -72,6 +74,7 @@ export function createStreamRequestController(
 
   const send = async (
     payload: ChatCompletionRequest,
+    apiKey: string | null,
     callbacks: StreamRequestCallbacks
   ) => {
     const requestGeneration = generation + 1
@@ -83,7 +86,9 @@ export function createStreamRequestController(
 
     let headers: Record<string, string>
     try {
-      headers = await runtime.getHeaders()
+      headers = apiKey
+        ? getApiKeyRequestHeaders(apiKey)
+        : await runtime.getHeaders()
     } catch (error: unknown) {
       if (generation !== requestGeneration) return
       callbacks.onError(
@@ -95,7 +100,10 @@ export function createStreamRequestController(
     }
     if (generation !== requestGeneration) return
 
-    const nextSource = runtime.createSource(payload, headers)
+    const url = apiKey
+      ? API_ENDPOINTS.TOKEN_CHAT_COMPLETIONS
+      : API_ENDPOINTS.CHAT_COMPLETIONS
+    const nextSource = runtime.createSource(url, payload, headers)
     source = nextSource
     runtime.setStreaming(true)
     let completed = false
@@ -191,8 +199,8 @@ export function useStreamRequest() {
   if (!controllerRef.current) {
     controllerRef.current = createStreamRequestController({
       getHeaders: getFreshAuthHeaders,
-      createSource: (payload, headers) =>
-        new SSE(API_ENDPOINTS.CHAT_COMPLETIONS, {
+      createSource: (url, payload, headers) =>
+        new SSE(url, {
           headers,
           method: 'POST',
           payload: JSON.stringify(payload),
@@ -204,11 +212,12 @@ export function useStreamRequest() {
   const sendStreamRequest = useCallback(
     (
       payload: ChatCompletionRequest,
+      apiKey: string | null,
       onUpdate: (type: 'reasoning' | 'content', chunk: string) => void,
       onComplete: () => void,
       onError: (error: string, errorCode?: string) => void
     ) =>
-      controllerRef.current?.send(payload, {
+      controllerRef.current?.send(payload, apiKey, {
         onUpdate,
         onComplete,
         onError,

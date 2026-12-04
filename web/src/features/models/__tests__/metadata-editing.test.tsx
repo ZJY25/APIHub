@@ -28,11 +28,12 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AxiosError } from 'axios'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { pricingOptions } from '@/features/model-pricing/pricing'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
+import { usePricingPreferencesStore } from '@/stores/pricing-preferences-store'
 
 import { DataTableRowActions } from '../components/data-table-row-actions'
 import { ModelMutateDrawer } from '../components/drawers/model-mutate-drawer'
@@ -54,6 +55,9 @@ const model = {
   updated_time: 1,
 }
 
+beforeEach(() => {
+  usePricingPreferencesStore.setState({ currency: 'USD' })
+})
 afterEach(() => {
   cleanup()
   useAuthStore.getState().auth.reset()
@@ -138,10 +142,10 @@ describe('model pricing entry', () => {
       })
     )
     expect(put).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('tab', { name: 'Channels and groups' }))
+    await user.click(screen.getByRole('tab', { name: 'Channels' }))
     expect(
       screen.getByText(
-        'Channel availability and group access are derived from enabled channels. Importing metadata does not create a callable channel.'
+        'Channel availability is derived from enabled channels. Importing metadata does not create a callable channel.'
       )
     ).toBeVisible()
     expect(get).not.toHaveBeenCalledWith('/api/models/0')
@@ -203,7 +207,7 @@ describe('model pricing entry', () => {
       screen.queryByRole('textbox', { name: 'Model name' })
     ).not.toBeInTheDocument()
     expect(screen.getByRole('complementary', { name: 'Preview' })).toBeVisible()
-    for (const tab of ['Model metadata', 'Channels and groups', 'Pricing']) {
+    for (const tab of ['Model metadata', 'Channels', 'Pricing']) {
       expect(screen.getByRole('tab', { name: tab })).toHaveClass(
         'min-w-0',
         'whitespace-normal'

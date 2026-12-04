@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -217,4 +218,57 @@ func TestMigrationSchemaStability(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A pre-removal database kept "group" inside abilities' NOT NULL primary key,
+// so inserts that no longer carry it fail. The migration recreates the derived
+// table and rebuilds it from channels.
+func TestMigrateLegacyAbilityGroupColumn(t *testing.T) {
+	previousDB := DB
+	database, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	DB = database
+	t.Cleanup(func() {
+		DB = previousDB
+		sqlDB, dbErr := database.DB()
+		if dbErr == nil {
+			_ = sqlDB.Close()
+		}
+	})
+
+	require.NoError(t, DB.Exec(`CREATE TABLE abilities (
+		"group" varchar(64) NOT NULL,
+		model varchar(255) NOT NULL,
+		channel_id integer NOT NULL,
+		enabled numeric NOT NULL,
+		priority bigint DEFAULT 0,
+		weight integer DEFAULT 0,
+		tag varchar(255),
+		PRIMARY KEY ("group", model, channel_id)
+	)`).Error)
+	require.NoError(t, DB.Exec(
+		`INSERT INTO abilities ("group", model, channel_id, enabled, priority, weight) VALUES (?, ?, ?, ?, ?, ?)`,
+		"default", "legacy-model", 7, true, 0, 1,
+	).Error)
+
+	rebuildAbilities, err := migrateLegacyGroupScopedTables()
+	require.NoError(t, err)
+	require.True(t, rebuildAbilities)
+	require.NoError(t, DB.AutoMigrate(&Channel{}, &Ability{}))
+	assert.False(t, DB.Migrator().HasColumn(&Ability{}, "group"), "the legacy group column must be gone")
+
+	require.NoError(t, DB.Create(&Channel{
+		Id: 7, Name: "legacy-channel", Models: "gpt-a,gpt-b", Status: common.ChannelStatusEnabled,
+	}).Error)
+	require.NoError(t, rebuildAbilitiesFromChannels())
+
+	var abilities []Ability
+	require.NoError(t, DB.Order("model").Find(&abilities).Error)
+	require.Len(t, abilities, 2)
+	assert.Equal(t, "gpt-a", abilities[0].Model)
+	assert.Equal(t, 7, abilities[0].ChannelId)
+
+	// The current insert path omits group and must still succeed.
+	require.NoError(t, DB.Clauses(clause.OnConflict{DoNothing: true}).
+		Create(&Ability{Model: "gpt-c", ChannelId: 7, Enabled: true}).Error)
 }

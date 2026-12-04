@@ -36,17 +36,13 @@ export const MESSAGE_STATUS = {
 export const API_ENDPOINTS = {
   CHAT_COMPLETIONS: '/pg/chat/completions',
   USER_MODELS: '/api/user/models',
-  USER_GROUPS: '/api/user/self/groups',
+  TOKEN_CHAT_COMPLETIONS: '/v1/chat/completions',
+  TOKEN_MODELS: '/v1/models',
 } as const
-
-// Default group — uses 'default' as the safe fallback; auto-group is
-// only selected when the backend confirms it is available for the user.
-export const DEFAULT_GROUP = 'default' as const
 
 // Default configuration
 export const DEFAULT_CONFIG: PlaygroundConfig = {
   model: 'gpt-4o',
-  group: DEFAULT_GROUP,
   temperature: 0.7,
   top_p: 1,
   max_tokens: 4096,
@@ -70,6 +66,7 @@ export const STORAGE_KEYS = {
   CONFIG: 'playground_config',
   MESSAGES: 'playground_messages',
   PARAMETER_ENABLED: 'playground_parameter_enabled',
+  API_KEY: 'playground_api_key',
 } as const
 
 // Error messages

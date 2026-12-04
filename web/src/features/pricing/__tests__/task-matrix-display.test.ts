@@ -302,7 +302,7 @@ describe('task matrix marketplace display rows', () => {
     )
   })
 
-  test('keeps group-ratio multiplication on expanded display-row unit prices', () => {
+  test('keeps expanded display-row unit prices', () => {
     const rows = getTaskMatrixDisplayTiers(
       'tier("base", 0.1 + u("seconds") * 0.4)',
       resolutionSchema
@@ -314,20 +314,11 @@ describe('task matrix marketplace display rows', () => {
       tokenUnit: 'K',
       showRechargePrice: false,
       usageSchema: resolutionSchema,
-      groupRatioMultiplier: 1,
-    })
-    const doubledEntries = getDynamicPriceEntries(rows[0], {
-      tokenUnit: 'K',
-      showRechargePrice: false,
-      usageSchema: resolutionSchema,
-      groupRatioMultiplier: 2,
     })
 
     assert.equal(baseEntries[0]?.value, 0.4)
-    assert.equal(doubledEntries[0]?.value, 0.4)
     assert.match(baseEntries[0]?.formatted ?? '', /0[.,]4/)
-    assert.match(doubledEntries[0]?.formatted ?? '', /0[.,]8/)
     assert.equal(baseEntries.at(-1)?.value, 0.1)
-    assert.match(doubledEntries.at(-1)?.formatted ?? '', /0[.,]2/)
+    assert.match(baseEntries.at(-1)?.formatted ?? '', /0[.,]1/)
   })
 })

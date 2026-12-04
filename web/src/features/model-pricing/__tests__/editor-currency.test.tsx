@@ -110,9 +110,10 @@ function renderEditor(
         ref={ref}
         editData={{
           name: 'currency-model',
-          billingMode: 'per-token',
-          ratio: '1',
-          completionRatio: '2',
+          billingMode: 'tiered_expr',
+          billingExpr: 'tier("base", p * 2 + c * 4)',
+          ratio: '',
+          completionRatio: '',
           ...entry,
         }}
         usageSchema={usageSchema}
@@ -127,6 +128,22 @@ function renderEditor(
     dirty,
     reload: (entry: Partial<ModelRatioData>) => result.rerender(view(entry)),
   }
+}
+
+function renderLegacyEditor(
+  data: Partial<ModelRatioData> = {},
+  usageSchema?: BillingUsageSchema
+) {
+  return renderEditor(
+    {
+      billingMode: 'per-token',
+      billingExpr: '',
+      ratio: '1',
+      completionRatio: '2',
+      ...data,
+    },
+    usageSchema
+  )
 }
 
 async function selectCurrency(label: string) {
@@ -163,7 +180,7 @@ it('previews legacy conversion in the selected currency and applies only after c
     },
   }))
   const save = vi.spyOn(api, 'patch')
-  const editor = renderEditor({ cacheRatio: '0' })
+  const editor = renderLegacyEditor({ cacheRatio: '0' })
   await selectCurrency('Site currency (CNY)')
   await userEvent
     .setup()
@@ -196,17 +213,12 @@ it('previews legacy conversion in the selected currency and applies only after c
   expect(
     within(dialog).queryByText('Cache create (1h) price')
   ).not.toBeInTheDocument()
-  const original = await commit(editor.ref)
-  expect(original).toMatchObject({
-    billingMode: 'per-token',
-    ratio: '1',
-    cacheRatio: '0',
-  })
+  expect(await commit(editor.ref)).toBeNull()
   expect(editor.dirty).toHaveBeenLastCalledWith(false)
   await userEvent
     .setup()
     .click(within(dialog).getByRole('button', { name: 'Cancel' }))
-  expect(await commit(editor.ref)).toEqual(original)
+  expect(await commit(editor.ref)).toBeNull()
   expect(save).not.toHaveBeenCalled()
   await userEvent
     .setup()
@@ -218,9 +230,8 @@ it('previews legacy conversion in the selected currency and applies only after c
     .setup()
     .click(within(dialog).getByRole('button', { name: 'Apply to draft' }))
   await waitFor(() =>
-    expect(screen.getByRole('tab', { name: 'Expression' })).toHaveAttribute(
-      'aria-selected',
-      'true'
+    expect(screen.getByRole('textbox', { name: 'Input price' })).toHaveValue(
+      '14'
     )
   )
   expect(preview).toHaveBeenCalledWith('/api/option/model_pricing/convert', {
@@ -239,9 +250,6 @@ it('previews legacy conversion in the selected currency and applies only after c
     ratio: '1',
     cacheRatio: '0',
   })
-  await userEvent
-    .setup()
-    .click(screen.getByRole('tab', { name: 'Per-token (deprecated)' }))
   expect(
     screen.getByRole('button', { name: 'Convert to expression' })
   ).toBeDisabled()
@@ -288,7 +296,7 @@ it.each([
           : { effective, cache_write_mode: fixture.mode },
       },
     }))
-    const editor = renderEditor({
+    const editor = renderLegacyEditor({
       name: fixture.name,
       createCacheRatio: String(fixture.ratio),
     })
@@ -385,7 +393,7 @@ it.each([
             },
       },
     }))
-    const editor = renderEditor({
+    const editor = renderLegacyEditor({
       name: fixture.name,
       ratio: String(fixture.inputRatio),
       cacheRatio: String(fixture.cacheRatio),
@@ -430,7 +438,12 @@ it('discards a conversion preview when the model being edited changes', async ()
       data: { expression: 'tier("request", fixed(0))', effective },
     },
   })
-  const editor = renderEditor({ billingMode: 'per-request', price: '0' })
+  const editor = renderLegacyEditor({
+    billingMode: 'per-request',
+    price: '0',
+    ratio: '',
+    completionRatio: '',
+  })
   await userEvent
     .setup()
     .click(screen.getByRole('button', { name: 'Convert to expression' }))
@@ -438,16 +451,21 @@ it('discards a conversion preview when the model being edited changes', async ()
     name: 'Preview pricing conversion',
   })
   expect(within(dialog).getAllByText(/^\$0 \/ request$/)).toHaveLength(2)
-  editor.reload({ name: 'another-model', ratio: '3' })
+  editor.reload({
+    name: 'another-model',
+    billingMode: 'tiered_expr',
+    billingExpr: 'tier("base", p * 3 + c * 4)',
+    ratio: '',
+    completionRatio: '',
+  })
   await waitFor(() =>
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   )
   expect(await commit(editor.ref)).toMatchObject({
     name: 'another-model',
-    billingMode: 'per-token',
-    ratio: '3',
+    billingMode: 'tiered_expr',
+    billingExpr: 'tier("base", p * 3 + c * 4)',
   })
-  expect((await commit(editor.ref))?.billingExpr).toBeUndefined()
 })
 
 it('previews and retains image quantity and nested quality rules when applying a conversion', async () => {
@@ -467,10 +485,12 @@ it('previews and retains image quantity and nested quality rules when applying a
       },
     },
   })
-  const editor = renderEditor({
+  const editor = renderLegacyEditor({
     name: 'dall-e-3',
     billingMode: 'per-request',
     price: '0.04',
+    ratio: '',
+    completionRatio: '',
   })
   await userEvent
     .setup()
@@ -488,7 +508,7 @@ it('previews and retains image quantity and nested quality rules when applying a
     ).toHaveTextContent('Reserve requested images; settle returned images.')
     expect(within(panel).getByText('× 3')).toBeInTheDocument()
   }
-  expect((await commit(editor.ref))?.billingMode).toBe('per-request')
+  expect(await commit(editor.ref)).toBeNull()
   await userEvent
     .setup()
     .click(within(dialog).getByRole('button', { name: 'Apply to draft' }))
@@ -518,7 +538,7 @@ it('shows Gemini audio pricing when the legacy text price is zero without creati
         : { effective, billing_details: { audio_input_price: 1 } },
     },
   }))
-  const editor = renderEditor({ name: 'gemini-2.5-flash', ratio: '0' })
+  const editor = renderLegacyEditor({ name: 'gemini-2.5-flash', ratio: '0' })
   await userEvent
     .setup()
     .click(screen.getByRole('button', { name: 'Convert to expression' }))
@@ -556,7 +576,7 @@ it.each([0, 2])(
         },
       },
     })
-    renderEditor({ imageRatio: String(imageRatio) })
+    renderLegacyEditor({ imageRatio: String(imageRatio) })
     await userEvent
       .setup()
       .click(screen.getByRole('button', { name: 'Convert to expression' }))
@@ -578,11 +598,12 @@ it('opens expression pricing by default when an existing model has no configured
     ratio: '',
     completionRatio: '',
     billingMode: 'per-token',
+    billingExpr: '',
   })
-  expect(screen.getByRole('tab', { name: 'Expression' })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  )
+  expect(
+    screen.queryByRole('button', { name: 'Convert to expression' })
+  ).not.toBeInTheDocument()
+  expect(screen.getByRole('textbox', { name: 'Input price' })).toHaveValue('0')
   expect(editor.dirty).toHaveBeenLastCalledWith(false)
 })
 
@@ -596,10 +617,12 @@ it('preserves a legacy per-request draft when conversion is unsupported', async 
       },
     },
   })
-  const editor = renderEditor({
+  const editor = renderLegacyEditor({
     name: 'gpt-image-2',
     billingMode: 'per-request',
     price: '0',
+    ratio: '',
+    completionRatio: '',
   })
   await userEvent
     .setup()
@@ -607,9 +630,7 @@ it('preserves a legacy per-request draft when conversion is unsupported', async 
   expect(await screen.findByRole('status')).toHaveTextContent(
     'Image prices with count, size or quality adjustments must be converted manually.'
   )
-  const draft = await commit(editor.ref)
-  expect(draft).toMatchObject({ billingMode: 'per-request', price: '0' })
-  expect(draft?.billingExpr).toBeUndefined()
+  expect(await commit(editor.ref)).toBeNull()
 })
 
 it('defaults to USD, remembers a currency choice and restores it when reopened', async () => {
@@ -653,7 +674,7 @@ it('opens currency help by keyboard and restores focus after Escape', async () =
 })
 
 it('switches currencies and refreshes exchange rates without changing stored prices or dirty state', async () => {
-  const editor = renderEditor({ ratio: '0.123456789123', cacheRatio: '0' })
+  const editor = renderEditor()
   const before = await commit(editor.ref)
   editor.dirty.mockClear()
   await selectCurrency('Site currency (CNY)')
@@ -670,48 +691,10 @@ it('switches currencies and refreshes exchange rates without changing stored pri
   )
   expect(await commit(editor.ref)).toEqual(before)
   expect(editor.dirty).not.toHaveBeenCalledWith(true)
-  expect(screen.getByRole('textbox', { name: 'Cache read price' })).toHaveValue(
-    '0'
-  )
+  expect(screen.getByRole('textbox', { name: 'Input price' })).toHaveValue('6')
 })
 
-it('converts edited token prices to USD ratios while preserving unfinished decimals and disabled lanes', async () => {
-  const editor = renderEditor()
-  await selectCurrency('Site currency (CNY)')
-  const input = screen.getByRole('textbox', { name: 'Input price' })
-  fireEvent.change(input, { target: { value: '21.' } })
-  expect(input).toHaveValue('21.')
-  fireEvent.change(screen.getByRole('textbox', { name: 'Completion price' }), {
-    target: { value: '42' },
-  })
-  expect(await commit(editor.ref)).toMatchObject({
-    ratio: '1.5',
-    completionRatio: '2',
-    cacheRatio: '',
-  })
-  await selectCurrency('US dollar (USD)')
-  expect(input).toHaveValue('3')
-  expect(await commit(editor.ref)).toMatchObject({
-    ratio: '1.5',
-    completionRatio: '2',
-  })
-})
-
-it.each(['0', '0.0000007', '14'])(
-  'saves the CNY per-request price %s as USD without display rounding',
-  async (price) => {
-    const editor = renderEditor({ billingMode: 'per-request', price: '1' })
-    await selectCurrency('Site currency (CNY)')
-    const fixed = screen.getByRole('textbox', { name: 'Fixed price' })
-    fireEvent.change(fixed, { target: { value: price } })
-    const expected = { '0': '0', '0.0000007': '0.0000001', '14': '2' }[price]
-    expect(Number((await commit(editor.ref))?.price)).toBe(Number(expected))
-    await selectCurrency('US dollar (USD)')
-    expect(fixed).toHaveValue(expected)
-  }
-)
-
-it('uses the custom currency exchange rate instead of the CNY exchange rate', async () => {
+it('uses the custom currency exchange rate to update expression prices', async () => {
   useSystemConfigStore.getState().setConfig({
     currency: {
       ...DEFAULT_CURRENCY_CONFIG,
@@ -721,12 +704,14 @@ it('uses the custom currency exchange rate instead of the CNY exchange rate', as
       customCurrencyExchangeRate: 0.5,
     },
   })
-  const editor = renderEditor({ price: '2', billingMode: 'per-request' })
+  const editor = renderEditor()
   await selectCurrency('Site currency (€)')
-  const fixed = screen.getByRole('textbox', { name: 'Fixed price' })
-  expect(fixed).toHaveValue('1')
-  fireEvent.change(fixed, { target: { value: '7' } })
-  expect(await commit(editor.ref)).toMatchObject({ price: '14' })
+  const input = screen.getByRole('textbox', { name: 'Input price' })
+  expect(input).toHaveValue('1')
+  fireEvent.change(input, { target: { value: '7' } })
+  expect(await commit(editor.ref)).toMatchObject({
+    billingExpr: 'tier("base", p * 14 + c * 4)',
+  })
 })
 
 it.each([0, -1, Infinity, Number.NaN, undefined])(
@@ -784,19 +769,21 @@ it('blocks a non-finite conversion and allows saving after the amount is correct
       usdExchangeRate: 1e-308,
     },
   })
-  const editor = renderEditor({ price: '1', billingMode: 'per-request' })
+  const editor = renderEditor()
   await selectCurrency('Site currency (CNY)')
-  const fixed = screen.getByRole('textbox', { name: 'Fixed price' })
-  fireEvent.change(fixed, { target: { value: '14' } })
-  expect(fixed).toHaveAttribute('aria-invalid', 'true')
+  const input = screen.getByRole('textbox', { name: 'Input price' })
+  fireEvent.change(input, { target: { value: '14' } })
+  expect(input).toHaveAttribute('aria-invalid', 'true')
   expect(await commit(editor.ref)).toBeNull()
   expect(
     screen.getByText(
       'The converted price must be a finite, non-negative number.'
     )
   ).toBeVisible()
-  fireEvent.change(fixed, { target: { value: '0' } })
-  expect(await commit(editor.ref)).toMatchObject({ price: '0' })
+  fireEvent.change(input, { target: { value: '0' } })
+  expect(await commit(editor.ref)).toMatchObject({
+    billingExpr: 'tier("base", p * 0 + c * 4)',
+  })
 })
 
 it('converts tier price coefficients but leaves token thresholds and rule multipliers unchanged', async () => {
@@ -970,20 +957,6 @@ it('shows the estimated token cost in the selected currency while token quantiti
   expect(screen.getByText('Estimated cost: ¥14')).toBeVisible()
 })
 
-it('keeps an empty per-request amount empty when currencies change', async () => {
-  const editor = renderEditor({
-    billingMode: 'per-request',
-    price: '1',
-    ratio: '',
-    completionRatio: '',
-  })
-  const fixed = screen.getByRole('textbox', { name: 'Fixed price' })
-  fireEvent.change(fixed, { target: { value: '' } })
-  await selectCurrency('Site currency (CNY)')
-  expect(fixed).toHaveValue('')
-  expect(await commit(editor.ref)).toMatchObject({ price: '' })
-})
-
 it('does not block saving valid prices when a preview quantity has a fractional step', async () => {
   const schema: BillingUsageSchema = {
     seconds: { type: 'number', unit: 'second' },
@@ -1001,24 +974,6 @@ it('does not block saving valid prices when a preview quantity has a fractional 
   expect(await commit(editor.ref)).toMatchObject({
     billingExpr: 'tier("base", u("seconds") * 1)',
   })
-})
-
-it('clears an invalid amount draft when pricing is reloaded with the same saved value', async () => {
-  const saved: Partial<ModelRatioData> = {
-    billingMode: 'per-request',
-    price: '1',
-    ratio: '',
-    completionRatio: '',
-  }
-  const editor = renderEditor(saved)
-  await selectCurrency('Site currency (CNY)')
-  fireEvent.change(screen.getByRole('textbox', { name: 'Fixed price' }), {
-    target: { value: '9'.repeat(309) },
-  })
-  expect(await commit(editor.ref)).toBeNull()
-  editor.reload({ ...saved })
-  expect(screen.getByRole('textbox', { name: 'Fixed price' })).toHaveValue('7')
-  expect(await commit(editor.ref)).toMatchObject({ price: '1' })
 })
 
 it('preserves time billing on direct save and blocks incomplete local conditions', async () => {

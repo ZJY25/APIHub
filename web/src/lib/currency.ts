@@ -154,7 +154,7 @@ export function isCurrencyDisplayType(
 
 export function parseCurrencyDisplayType(
   value: unknown,
-  fallback: CurrencyDisplayType = 'USD'
+  fallback: CurrencyDisplayType = 'CNY'
 ): CurrencyDisplayType {
   return isCurrencyDisplayType(value) ? value : fallback
 }
@@ -435,6 +435,46 @@ export function formatCurrencyFromUSD(
       ? amountUSD * meta.exchangeRate
       : amountUSD * meta.exchangeRate
 
+  return formatCurrencyValue(value, merged, meta)
+}
+
+/**
+ * Format an amount already stored in CNY.
+ *
+ * Channel balances are persisted in CNY, so they must not be multiplied by the
+ * USD exchange rate again. Under the CNY display mode the value is shown as is;
+ * other modes convert through USD first.
+ */
+export function formatCurrencyFromCNY(
+  amountCNY: number | null | undefined,
+  options?: CurrencyFormatOptions
+): string {
+  if (amountCNY == null || Number.isNaN(amountCNY)) return '-'
+
+  const { config, meta } = getCurrencyDisplay()
+  const merged = mergeOptions(options)
+
+  if (meta.kind === 'tokens') {
+    const tokens = (amountCNY / config.usdExchangeRate) * config.quotaPerUnit
+    if (merged.compact) {
+      return new Intl.NumberFormat(merged.locale, {
+        notation: 'compact',
+        maximumFractionDigits: 1,
+      }).format(tokens)
+    }
+    return formatNumberWithSuffix(
+      tokens,
+      0,
+      merged.digitsSmall,
+      merged.abbreviate
+    )
+  }
+
+  if (meta.kind === 'currency' && meta.currencyCode === 'CNY') {
+    return formatCurrencyValue(amountCNY, merged, meta)
+  }
+
+  const value = (amountCNY / config.usdExchangeRate) * meta.exchangeRate
   return formatCurrencyValue(value, merged, meta)
 }
 

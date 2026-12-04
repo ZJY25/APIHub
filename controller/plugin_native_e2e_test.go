@@ -113,7 +113,6 @@ func TestKlingNativeRouteSubmitPollSettleAndQuery(t *testing.T) {
 	require.NoError(t, database.Create(&model.User{
 		Id:       7,
 		Username: "native-route-user",
-		Group:    "default",
 		Quota:    1_000_000,
 	}).Error)
 
@@ -147,7 +146,6 @@ func TestKlingNativeRouteSubmitPollSettleAndQuery(t *testing.T) {
 		BaseURL: &upstream.URL,
 		Status:  common.ChannelStatusEnabled,
 		Models:  "kling-v3",
-		Group:   "default",
 	}
 	require.NoError(t, database.Create(&channel).Error)
 
@@ -171,9 +169,6 @@ func TestKlingNativeRouteSubmitPollSettleAndQuery(t *testing.T) {
 		Route:      submitBinding.Route,
 	})
 	common.SetContextKey(submitContext, constant.ContextKeyUserId, 7)
-	common.SetContextKey(submitContext, constant.ContextKeyUserGroup, "default")
-	common.SetContextKey(submitContext, constant.ContextKeyUsingGroup, "default")
-	common.SetContextKey(submitContext, constant.ContextKeyTokenGroup, "default")
 	common.SetContextKey(submitContext, constant.ContextKeyUserQuota, 1_000_000)
 
 	middleware.PrepareTaskPluginRoute()(submitContext)
@@ -185,10 +180,7 @@ func TestKlingNativeRouteSubmitPollSettleAndQuery(t *testing.T) {
 	billing := &nativeRouteBilling{userID: 7}
 	relayInfo := &relaycommon.RelayInfo{
 		UserId:          7,
-		UserGroup:       "default",
-		UsingGroup:      "default",
 		UserQuota:       1_000_000,
-		TokenGroup:      "default",
 		OriginModelName: "kling-v3",
 		Billing:         billing,
 		TaskRelayInfo: &relaycommon.TaskRelayInfo{
@@ -308,7 +300,7 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 		constant.TaskPluginProtocolTimeoutSeconds = previousDeadline
 		require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousPrices))
 	})
-	require.NoError(t, database.Create(&model.User{Id: 7, Username: "relayed-stream-user", Group: "default", Quota: 1_000_000}).Error)
+	require.NoError(t, database.Create(&model.User{Id: 7, Username: "relayed-stream-user", Quota: 1_000_000}).Error)
 
 	const image = `data: {"type":"image_generation.partial_succeeded","model":"` + seedream + `","created":1,"image_index":0,"url":"https://cdn.example/0.png","size":"2048x2048"}` + "\n\n"
 	const completed = `data: {"type":"image_generation.completed","model":"` + seedream + `","created":1,"usage":{"generated_images":1,"output_tokens":16384,"total_tokens":16384}}` + "\n\n"
@@ -347,7 +339,7 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 	}))
 	defer upstream.Close()
 	channel := model.Channel{Type: constant.ChannelTypeDoubaoVideo, Name: "ark-relayed-stream", Key: "ark-key", BaseURL: &upstream.URL,
-		Status: common.ChannelStatusEnabled, Models: seedream, Group: "default"}
+		Status: common.ChannelStatusEnabled, Models: seedream}
 	require.NoError(t, database.Create(&channel).Error)
 	generation := pluginruntime.DefaultRegistry.Generation()
 	require.NotNil(t, generation)
@@ -379,9 +371,6 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 			c.Request.Header.Set("Content-Type", "application/json")
 			c.Set(pluginruntime.ContextKeyPinnedRoute, pluginruntime.PinnedRoute{Generation: generation, Plugin: binding.Plugin, Route: binding.Route})
 			common.SetContextKey(c, constant.ContextKeyUserId, 7)
-			common.SetContextKey(c, constant.ContextKeyUserGroup, "default")
-			common.SetContextKey(c, constant.ContextKeyUsingGroup, "default")
-			common.SetContextKey(c, constant.ContextKeyTokenGroup, "default")
 			common.SetContextKey(c, constant.ContextKeyUserQuota, 1_000_000)
 			middleware.PrepareTaskPluginRoute()(c)
 			require.False(t, c.IsAborted(), recorder.Body.String())
@@ -390,7 +379,7 @@ func TestDoubaoRelayedImageStreamSettlement(t *testing.T) {
 			if tc.prompt == "reserve_fails" {
 				billing.reserveErr = errors.New("token quota is not enough")
 			}
-			relayInfo := &relaycommon.RelayInfo{UserId: 7, UserGroup: "default", UsingGroup: "default", UserQuota: 1_000_000, TokenGroup: "default",
+			relayInfo := &relaycommon.RelayInfo{UserId: 7, UserQuota: 1_000_000,
 				OriginModelName: seedream, Billing: billing,
 				TaskRelayInfo: &relaycommon.TaskRelayInfo{Action: c.GetString("task_action"), PublicTaskID: "task_" + tc.prompt, LockedChannel: &channel}}
 

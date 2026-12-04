@@ -26,6 +26,8 @@ var auditContentTemplates = map[string]string{
 	"user.quota_add":            "Increased user quota by ${quota}",
 	"user.quota_subtract":       "Decreased user quota by ${quota}",
 	"user.quota_override":       "Overrode user quota from ${from} to ${to}",
+	"user.usage_reset":          "Reset accumulated usage for user ${username} (ID: ${id}); usage before reset: ${used_before}",
+	"user.usage_reset_all":      "Reset accumulated usage for ${count} users",
 	"user.binding_clear":        "Cleared ${bindingType} binding for user ${username}",
 	"user.2fa_disable":          "Force-disabled two-factor authentication for the user",
 	"user.passkey_register":     "Registered a passkey",

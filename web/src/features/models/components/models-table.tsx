@@ -34,7 +34,6 @@ import {
 import { getModels, searchModels, getVendors } from '../api'
 import { DEFAULT_PAGE_SIZE } from '../constants'
 import { modelsQueryKeys, vendorsQueryKeys } from '../lib'
-import type { ModelSquareState } from '../types'
 import { DataTableBulkActions } from './data-table-bulk-actions'
 import { useModelsColumns } from './models-columns'
 import { useModels } from './models-provider'
@@ -65,7 +64,6 @@ export function ModelsTable() {
     globalFilter: { enabled: true, key: 'filter' },
     columnFilters: [
       { columnId: 'status', searchKey: 'status', type: 'array' },
-      { columnId: 'square_state', searchKey: 'square_state', type: 'array' },
       { columnId: 'vendor_id', searchKey: 'vendor', type: 'array' },
       { columnId: 'sync_official', searchKey: 'sync', type: 'array' },
     ],
@@ -74,11 +72,6 @@ export function ModelsTable() {
   // Extract filters from column filters
   const statusFilter =
     (columnFilters.find((f) => f.id === 'status')?.value as string[]) || []
-  const squareState = (
-    columnFilters.find((f) => f.id === 'square_state')?.value as
-      | ModelSquareState[]
-      | undefined
-  )?.[0]
   const vendorFilter =
     (columnFilters.find((f) => f.id === 'vendor_id')?.value as string[]) || []
   const syncFilter =
@@ -125,7 +118,6 @@ export function ModelsTable() {
     globalFilter?.trim() ||
     activeVendorFilter ||
     statusFilterValue ||
-    squareState ||
     syncFilterValue
   )
 
@@ -137,7 +129,6 @@ export function ModelsTable() {
       keyword: globalFilter,
       vendor: activeVendorFilter,
       status: statusFilterValue,
-      square_state: squareState,
       sync_official: syncFilterValue,
       p: pagination.pageIndex + 1,
       page_size: pagination.pageSize,
@@ -150,7 +141,6 @@ export function ModelsTable() {
             keyword: globalFilter,
             vendor: activeVendorFilter,
             status: statusFilterValue,
-            square_state: squareState,
             sync_official: syncFilterValue,
             p: pagination.pageIndex + 1,
             page_size: pagination.pageSize,
@@ -259,21 +249,10 @@ export function ModelsTable() {
         filters: [
           {
             columnId: 'status',
-            title: t('Display policy'),
+            title: t('Status'),
             options: [
-              { label: t('Allowed'), value: 'enabled' },
-              { label: t('Not listed'), value: 'disabled' },
-            ],
-            singleSelect: true,
-          },
-          {
-            columnId: 'square_state',
-            title: t('Model square visibility'),
-            options: [
-              { label: t('Displayed'), value: 'visible' },
-              { label: t('Unavailable'), value: 'unavailable' },
-              { label: t('Listing hidden'), value: 'hidden' },
-              { label: t('Partly shown'), value: 'partial' },
+              { label: t('Enabled'), value: 'enabled' },
+              { label: t('Disabled'), value: 'disabled' },
             ],
             singleSelect: true,
           },

@@ -53,7 +53,6 @@ var channelUpstreamModelUpdateSelectFields = []string{
 	"settings",
 	"setting",
 	"other",
-	"group",
 	"priority",
 	"weight",
 	"tag",
@@ -374,6 +373,13 @@ func fetchChannelUpstreamModelIDs(channel *model.Channel) ([]string, error) {
 	baseURL := constant.GetChannelBaseURL(channel.Type)
 	if channel.GetBaseURL() != "" {
 		baseURL = channel.GetBaseURL()
+	}
+	// A channel base URL is edited by an operator, but operators below the admin
+	// role can trigger this fetch. Apply the site's SSRF policy before dialing so
+	// the gateway cannot be used to probe internal addresses; deployments with
+	// self-hosted upstreams opt in through AllowPrivateIp.
+	if err := service.ValidateSSRFProtectedFetchURL(baseURL); err != nil {
+		return nil, fmt.Errorf("upstream base URL rejected: %w", err)
 	}
 
 	if channel.Type == constant.ChannelTypeOllama {

@@ -13,10 +13,23 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relaykit/dto"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// allowPrivateUpstreamFetch lets a test dial a loopback httptest upstream, which
+// is what a deployment with self-hosted channels opts into through
+// AllowPrivateIp. Without it the channel fetch honours the SSRF policy.
+func allowPrivateUpstreamFetch(t *testing.T) {
+	t.Helper()
+	fetchSetting := system_setting.GetFetchSetting()
+	previous := *fetchSetting
+	t.Cleanup(func() { *fetchSetting = previous })
+	fetchSetting.AllowPrivateIp = true
+	fetchSetting.AllowedPorts = nil
+}
 
 func newAdvancedCustomModelListChannel(baseURL string, key string, upstreamPath string, auth *dto.AdvancedCustomRouteAuth) *model.Channel {
 	config := &dto.AdvancedCustomConfig{
@@ -362,6 +375,7 @@ func TestFailedAdvancedCustomDetectionDoesNotStageFullRemoval(t *testing.T) {
 }
 
 func TestFetchModelsUsesSharedChannelFetchBehavior(t *testing.T) {
+	allowPrivateUpstreamFetch(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/models" {
 			t.Errorf("unexpected path: %s", r.URL.Path)

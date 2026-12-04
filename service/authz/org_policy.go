@@ -13,15 +13,11 @@ var (
 	// ErrOrgUnitDisabled means a department or team that the key depends on is
 	// stopped. The request must be rejected rather than fall back to a snapshot.
 	ErrOrgUnitDisabled = errors.New("organization unit is disabled")
-	// ErrProjectMemberRequired means the user is not a member of the project
-	// bound to the key, for example after being removed from it.
-	ErrProjectMemberRequired = errors.New("user is not a member of the project")
 )
 
 // OrgPolicy is the organization snapshot compiled into an API key.
 type OrgPolicy struct {
 	Version        int64    `json:"version"`
-	ProjectId      int      `json:"project_id"`
 	ModelWhitelist []string `json:"model_whitelist"`
 }
 
@@ -50,14 +46,13 @@ func normalizeModelWhitelist(models []string) []string {
 }
 
 // CompileOrgPolicy reads the units a key depends on and packs their policy
-// versions into one snapshot. It refuses a disabled unit or a project the user
-// does not belong to.
-func CompileOrgPolicy(userID, projectID int, requestedModels []string) (*OrgPolicy, error) {
+// versions into one snapshot. It refuses a disabled unit.
+func CompileOrgPolicy(userID int, requestedModels []string) (*OrgPolicy, error) {
 	var user model.User
 	if err := orgDB().Select("id", "department_id", "team_id").First(&user, userID).Error; err != nil {
 		return nil, err
 	}
-	var departmentVersion, teamVersion, projectVersion int64
+	var departmentVersion, teamVersion int64
 	if user.DepartmentId > 0 {
 		var department model.Department
 		if err := orgDB().Select("id", "status", "policy_version").First(&department, user.DepartmentId).Error; err != nil {
@@ -78,26 +73,8 @@ func CompileOrgPolicy(userID, projectID int, requestedModels []string) (*OrgPoli
 		}
 		teamVersion = int64(team.PolicyVersion)
 	}
-	if projectID > 0 {
-		var project model.Project
-		if err := orgDB().Select("id", "status", "policy_version").First(&project, projectID).Error; err != nil {
-			return nil, err
-		}
-		if project.Status != model.OrgStatusEnabled {
-			return nil, model.ErrProjectDisabled
-		}
-		member, err := model.IsProjectMember(projectID, userID)
-		if err != nil {
-			return nil, err
-		}
-		if !member {
-			return nil, ErrProjectMemberRequired
-		}
-		projectVersion = int64(project.PolicyVersion)
-	}
 	return &OrgPolicy{
-		Version:        model.ComposeOrgVersion(departmentVersion, teamVersion, projectVersion),
-		ProjectId:      projectID,
+		Version:        model.ComposeOrgVersion(departmentVersion, teamVersion),
 		ModelWhitelist: normalizeModelWhitelist(requestedModels),
 	}, nil
 }
@@ -130,12 +107,11 @@ func UnmarshalModelWhitelist(snapshot string) []string {
 // LiveOrgVersion returns the packed policy version of the units a subject
 // currently belongs to, read from the in-memory policy snapshot. It performs
 // no database query.
-func LiveOrgVersion(userID, projectID int) int64 {
+func LiveOrgVersion(userID int) int64 {
 	roleAssignmentsMu.RLock()
 	profile := orgProfiles[userID]
 	departmentVersion := orgUnitVersions[orgUnitVersionKey("department", profile.DepartmentId)]
 	teamVersion := orgUnitVersions[orgUnitVersionKey("team", profile.TeamId)]
-	projectVersion := orgUnitVersions[orgUnitVersionKey("project", projectID)]
 	roleAssignmentsMu.RUnlock()
-	return model.ComposeOrgVersion(departmentVersion, teamVersion, projectVersion)
+	return model.ComposeOrgVersion(departmentVersion, teamVersion)
 }

@@ -41,7 +41,7 @@ func TestMigrateUserIDsToSnowflakeRemapsReferencesAndIsIdempotent(t *testing.T) 
 	require.Equal(t, migratedInviter.Id, migratedInvitee.InviterId)
 
 	var migratedToken Token
-	require.NoError(t, db.Where("key = ?", "legacy-token").First(&migratedToken).Error)
+	require.NoError(t, db.Where("key_hash = ?", common.GenerateHMAC("legacy-token")).First(&migratedToken).Error)
 	require.Equal(t, migratedInviter.Id, migratedToken.UserId)
 
 	var subjects []string

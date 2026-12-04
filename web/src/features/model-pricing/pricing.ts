@@ -79,7 +79,6 @@ export function modelPricingDisplay(
   return {
     id: 0,
     model_name: entry.model_name,
-    enable_groups: [],
     quota_type:
       values.ModelPrice !== undefined &&
       values['billing_setting.billing_mode'] !== 'tiered_expr'

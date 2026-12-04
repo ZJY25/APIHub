@@ -116,10 +116,6 @@ export function auditFieldLabel(key: string, t: TFunction): string {
       return t('IP Whitelist (supports CIDR)')
     case 'allow_user_quota_query':
       return t('Allow querying user quota')
-    case 'auto_groups':
-      return t('Auto Group Chain')
-    case 'cross_group_retry':
-      return t('Cross-group retry')
     case 'sourceId':
       return t('Source ID')
     case 'id':
@@ -130,18 +126,6 @@ export function auditFieldLabel(key: string, t: TFunction): string {
       return t('Username')
     case 'target_user_id':
       return t('User ID')
-    case 'plan_id':
-      return t('Plan ID')
-    case 'plan_title':
-      return t('Plan Title')
-    case 'reset_count':
-      return t('Reset Count')
-    case 'user_count':
-      return t('User Count')
-    case 'advance_reset_time':
-      return t('Advance next reset time')
-    case 'bindingType':
-      return t('Binding Type')
     case 'from':
       return t('Previous value')
     case 'to':
@@ -154,8 +138,6 @@ export function auditFieldLabel(key: string, t: TFunction): string {
       return t('Key')
     case 'tag':
       return t('Tag')
-    case 'group':
-      return t('Group')
     case 'models':
       return t('Models')
     case 'type':

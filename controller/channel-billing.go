@@ -180,6 +180,18 @@ func GetResponseBody(method, url string, channel *model.Channel, headers http.He
 	return body, nil
 }
 
+// channelBalanceFromUSD converts an upstream USD balance into the CNY value
+// stored on the channel. A misconfigured exchange rate keeps the raw value
+// instead of silently zeroing every channel balance.
+func channelBalanceFromUSD(amountUSD float64) float64 {
+	rate := operation_setting.USDExchangeRate
+	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 {
+		common.SysError(common.LogText("invalid USD exchange rate for channel balance, keeping USD value: %v", rate))
+		return amountUSD
+	}
+	return amountUSD * rate
+}
+
 func updateChannelCloseAIBalance(channel *model.Channel) (float64, error) {
 	url := fmt.Sprintf("%s/dashboard/billing/credit_grants", channel.GetBaseURL())
 	body, err := GetResponseBody("GET", url, channel, GetAuthHeader(channel.Key))
@@ -192,7 +204,7 @@ func updateChannelCloseAIBalance(channel *model.Channel) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	channel.UpdateBalance(response.TotalAvailable)
+	channel.UpdateBalance(channelBalanceFromUSD(response.TotalAvailable))
 	return channel.Balance, nil
 }
 
@@ -214,7 +226,7 @@ func updateChannelOpenAISBBalance(channel *model.Channel) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	channel.UpdateBalance(balance)
+	channel.UpdateBalance(channelBalanceFromUSD(balance))
 	return channel.Balance, nil
 }
 
@@ -234,7 +246,7 @@ func updateChannelAIProxyBalance(channel *model.Channel) (float64, error) {
 	if !response.Success {
 		return 0, fmt.Errorf("code: %d, message: %s", response.ErrorCode, response.Message)
 	}
-	channel.UpdateBalance(response.Data.TotalPoints)
+	channel.UpdateBalance(channelBalanceFromUSD(response.Data.TotalPoints))
 	return channel.Balance, nil
 }
 
@@ -250,7 +262,7 @@ func updateChannelAPI2GPTBalance(channel *model.Channel) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	channel.UpdateBalance(response.TotalRemaining)
+	channel.UpdateBalance(channelBalanceFromUSD(response.TotalRemaining))
 	return channel.Balance, nil
 }
 
@@ -272,11 +284,11 @@ func updateChannelSiliconFlowBalance(channel *model.Channel) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	channel.UpdateBalance(balance)
+	channel.UpdateBalance(channelBalanceFromUSD(balance))
 	return channel.Balance, nil
 }
 
-func getDeepSeekBalanceUSD(response DeepSeekUsageResponse, usdExchangeRate float64) (float64, error) {
+func getDeepSeekBalanceCNY(response DeepSeekUsageResponse, usdExchangeRate float64) (float64, error) {
 	var usdBalance *string
 	var cnyBalance *string
 
@@ -306,7 +318,20 @@ func getDeepSeekBalanceUSD(response DeepSeekUsageResponse, usdExchangeRate float
 			return 0, errors.New("USD balance must be non-negative")
 		}
 		if balance > 0 {
-			return balance, nil
+			if math.IsNaN(usdExchangeRate) || math.IsInf(usdExchangeRate, 0) {
+				return 0, errors.New("USD exchange rate must be finite")
+			}
+			if usdExchangeRate <= 0 {
+				return 0, errors.New("USD exchange rate must be greater than zero")
+			}
+			balanceCNY := decimal.NewFromFloat(balance).Mul(decimal.NewFromFloat(usdExchangeRate)).InexactFloat64()
+			if math.IsNaN(balanceCNY) || math.IsInf(balanceCNY, 0) {
+				return 0, errors.New("converted CNY balance must be finite")
+			}
+			if balanceCNY < 0 {
+				return 0, errors.New("converted CNY balance must be non-negative")
+			}
+			return balanceCNY, nil
 		}
 	}
 	if cnyBalance == nil {
@@ -316,12 +341,6 @@ func getDeepSeekBalanceUSD(response DeepSeekUsageResponse, usdExchangeRate float
 			return 0, nil
 		}
 		return 0, errors.New("currency USD or CNY not found")
-	}
-	if math.IsNaN(usdExchangeRate) || math.IsInf(usdExchangeRate, 0) {
-		return 0, errors.New("USD exchange rate must be finite")
-	}
-	if usdExchangeRate <= 0 {
-		return 0, errors.New("USD exchange rate must be greater than zero")
 	}
 
 	balanceCNY, err := strconv.ParseFloat(*cnyBalance, 64)
@@ -334,14 +353,7 @@ func getDeepSeekBalanceUSD(response DeepSeekUsageResponse, usdExchangeRate float
 	if balanceCNY < 0 {
 		return 0, errors.New("CNY balance must be non-negative")
 	}
-	balanceUSD := decimal.NewFromFloat(balanceCNY).Div(decimal.NewFromFloat(usdExchangeRate)).InexactFloat64()
-	if math.IsNaN(balanceUSD) || math.IsInf(balanceUSD, 0) {
-		return 0, errors.New("converted USD balance must be finite")
-	}
-	if balanceUSD < 0 {
-		return 0, errors.New("converted USD balance must be non-negative")
-	}
-	return balanceUSD, nil
+	return balanceCNY, nil
 }
 
 func updateChannelDeepSeekBalance(channel *model.Channel) (float64, error) {
@@ -355,7 +367,7 @@ func updateChannelDeepSeekBalance(channel *model.Channel) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	balance, err := getDeepSeekBalanceUSD(response, operation_setting.USDExchangeRate)
+	balance, err := getDeepSeekBalanceCNY(response, operation_setting.USDExchangeRate)
 	if err != nil {
 		return 0, err
 	}
@@ -374,7 +386,7 @@ func updateChannelAIGC2DBalance(channel *model.Channel) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	channel.UpdateBalance(response.TotalAvailable)
+	channel.UpdateBalance(channelBalanceFromUSD(response.TotalAvailable))
 	return channel.Balance, nil
 }
 
@@ -390,7 +402,7 @@ func updateChannelOpenRouterBalance(channel *model.Channel) (float64, error) {
 		return 0, err
 	}
 	balance := response.Data.TotalCredits - response.Data.TotalUsage
-	channel.UpdateBalance(balance)
+	channel.UpdateBalance(channelBalanceFromUSD(balance))
 	return channel.Balance, nil
 }
 
@@ -423,8 +435,7 @@ func updateChannelMoonshotBalance(channel *model.Channel) (float64, error) {
 		return 0, fmt.Errorf("failed to update moonshot balance, status: %v, code: %d, scode: %s", response.Status, response.Code, response.Scode)
 	}
 	availableBalanceCny := response.Data.AvailableBalance
-	availableBalanceUsd := decimal.NewFromFloat(availableBalanceCny).Div(decimal.NewFromFloat(operation_setting.Price)).InexactFloat64()
-	channel.UpdateBalance(availableBalanceUsd)
+	channel.UpdateBalance(availableBalanceCny)
 	return channel.Balance, nil
 }
 
@@ -471,7 +482,7 @@ func updateChannelSub2APIBalance(channel *model.Channel) (float64, error) {
 	if subscription != nil && subscription.DailyLimitUSD == nil && subscription.WeeklyLimitUSD == nil && subscription.MonthlyLimitUSD == nil {
 		return 0, errors.New("Sub2API /v1/usage reports an unlimited subscription without a finite balance")
 	}
-	channel.UpdateBalance(*balance)
+	channel.UpdateBalance(channelBalanceFromUSD(*balance))
 	return channel.Balance, nil
 }
 
@@ -531,7 +542,7 @@ func updateChannelNewAPIBalance(channel *model.Channel) (float64, error) {
 		return 0, errors.New("New API /api/status response is missing quota_per_unit")
 	}
 	balance := remaining / status.Data.QuotaPerUnit
-	channel.UpdateBalance(balance)
+	channel.UpdateBalance(channelBalanceFromUSD(balance))
 	return channel.Balance, nil
 }
 
@@ -608,7 +619,7 @@ func fetchAdvancedCustomBalance(channel *model.Channel) (channelBalanceResult, e
 				balance >= 0 &&
 				!math.IsNaN(balance) &&
 				!math.IsInf(balance, 0) {
-				channel.UpdateBalance(balance)
+				channel.UpdateBalance(channelBalanceFromUSD(balance))
 				return channelBalanceResult{Balance: channel.Balance}, nil
 			}
 		}
@@ -698,7 +709,7 @@ func updateStandardChannelBalance(channel *model.Channel) (float64, error) {
 		return 0, err
 	}
 	balance := subscription.HardLimitUSD - usage.TotalUsage/100
-	channel.UpdateBalance(balance)
+	channel.UpdateBalance(channelBalanceFromUSD(balance))
 	return channel.Balance, nil
 }
 
@@ -750,10 +761,11 @@ type rootWalletSyncResult struct {
 	RootUserId    int     `json:"root_user_id,string"`
 }
 
-// rootWalletQuotaFromChannelBalances sums usable channel balances and converts
-// them to wallet quota. Multi-key channels cannot query upstream balance and
-// negative balances are excluded; an empty result is an error so a failed
-// query never wipes the root wallet.
+// rootWalletQuotaFromChannelBalances sums usable channel balances (stored in
+// CNY) and converts them to wallet quota, whose unit is USD-denominated.
+// Multi-key channels cannot query upstream balance and negative balances are
+// excluded; an empty result is an error so a failed query never wipes the root
+// wallet.
 func rootWalletQuotaFromChannelBalances(channels []model.Channel) (int, float64, int, error) {
 	total := decimal.Zero
 	included := 0
@@ -770,7 +782,13 @@ func rootWalletQuotaFromChannelBalances(channels []model.Channel) (int, float64,
 	if included == 0 {
 		return 0, 0, 0, errors.New("no valid channel balance available")
 	}
-	quota, err := common.WalletQuotaFromDecimalStrict(total.Mul(decimal.NewFromFloat(common.QuotaPerUnit)))
+	rate := operation_setting.USDExchangeRate
+	if math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 {
+		return 0, 0, 0, errors.New("USD exchange rate must be greater than zero")
+	}
+	quota, err := common.WalletQuotaFromDecimalStrict(
+		total.Div(decimal.NewFromFloat(rate)).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
+	)
 	if err != nil {
 		return 0, 0, 0, err
 	}

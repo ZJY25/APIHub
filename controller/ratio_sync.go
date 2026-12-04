@@ -630,6 +630,15 @@ func FetchUpstreamRatios(c *gin.Context) {
 		}
 		for _, channel := range successfulChannels {
 			candidate := modelPricingSyncValues(channel.data, name)
+			if billing_setting.IsUpstreamPassthroughEnabled() {
+				expression, reason := model.BuildUpstreamBillingExpression(name, candidate)
+				if expression != "" {
+					candidate[billing_setting.BillingExprField] = expression
+					candidate[billing_setting.BillingModeField] = billing_setting.BillingModeTieredExpr
+				} else {
+					candidate["unsupported_reason"] = reason
+				}
+			}
 			if expressionPriority && candidate[billing_setting.BillingModeField] != billing_setting.BillingModeTieredExpr {
 				continue
 			}

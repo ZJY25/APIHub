@@ -46,7 +46,6 @@ const profile: UserProfile = {
   username: 'alice',
   display_name: 'Alice',
   role: 1,
-  group: 'default',
   quota: 1000000,
   used_quota: 0,
   request_count: 0,

@@ -91,7 +91,7 @@ func TestChannelPriorityDatabaseMatrix(t *testing.T) {
 				initCol()
 				require.NoError(t, sqlDB.Close())
 			})
-			require.NoError(t, db.AutoMigrate(&Channel{}, &Ability{}))
+			require.NoError(t, db.AutoMigrate(&Channel{}, &ChannelDepartment{}, &Ability{}))
 			var version string
 			query := "SELECT version()"
 			if dialect == "sqlite" {
@@ -109,9 +109,7 @@ func TestChannelPriorityDatabaseMatrix(t *testing.T) {
 			}
 			require.NoError(t, db.Create(&channels).Error)
 			for _, channel := range channels {
-				for _, group := range []string{"default", "second"} {
-					require.NoError(t, db.Create(&Ability{Group: group, Model: "test", ChannelId: channel.Id, Priority: channel.Priority, Weight: uint(*channel.Weight), Enabled: true}).Error)
-				}
+				require.NoError(t, db.Create(&Ability{Model: "test", ChannelId: channel.Id, Priority: channel.Priority, Weight: uint(*channel.Weight), Enabled: true}).Error)
 			}
 			initial, err := GetChannelPriorityOrder()
 			require.NoError(t, err)
@@ -129,7 +127,7 @@ func TestChannelPriorityDatabaseMatrix(t *testing.T) {
 			for _, change := range applied.Changes {
 				var abilities []Ability
 				require.NoError(t, db.Where("channel_id = ?", change.ID).Find(&abilities).Error)
-				require.Len(t, abilities, 2)
+				require.Len(t, abilities, 1)
 				for _, ability := range abilities {
 					assert.Equal(t, change.Priority, ability.Priority)
 					assert.True(t, ability.Enabled)

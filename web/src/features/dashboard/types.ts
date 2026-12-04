@@ -39,7 +39,8 @@ export interface FlowQuotaDataItem {
   user_id?: string
   username?: string
   node_name?: string
-  use_group?: string
+  department_id?: number
+  department_name?: string
   token_id?: number
   token_name?: string
   channel_id?: number
@@ -57,10 +58,10 @@ export type FlowOverflowMode = 'aggregate' | 'hide'
 export type FlowRole = 'user' | 'admin' | 'root'
 
 export type FlowNodeKind =
+  | 'department'
   | 'user'
   | 'node'
   | 'token'
-  | 'group'
   | 'model'
   | 'channel'
 

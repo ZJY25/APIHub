@@ -60,7 +60,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import {
   previewModelPricing,
   previewModelPricingConversion,
@@ -257,13 +257,10 @@ export const ModelPricingEditorPanel = forwardRef<
       editData.audioRatio,
       editData.audioCompletionRatio,
     ].some(hasValue)
-  let initialPricingMode: PricingMode = 'tiered_expr'
-  if (editData?.billingMode !== 'tiered_expr' && hasLegacyPricing) {
-    initialPricingMode = hasValue(editData?.price) ? 'per-request' : 'per-token'
-  }
+  const initialPricingMode: PricingMode = 'tiered_expr'
   const initialBillingExpr =
     editData?.billingExpr ||
-    (initialPricingMode === 'tiered_expr' ? DEFAULT_TOKEN_BILLING_EXPR : '')
+    (hasLegacyPricing ? '' : DEFAULT_TOKEN_BILLING_EXPR)
   const { models: pricingModels } = usePricingData()
 
   const form = useForm<ModelPricingFormValues>({
@@ -281,14 +278,21 @@ export const ModelPricingEditorPanel = forwardRef<
     },
   })
   const watchedValues = form.watch()
+  const legacyPreviewMode: PricingMode = hasValue(editData?.price)
+    ? 'per-request'
+    : 'per-token'
+  const canPreviewLegacyPricing =
+    Boolean(hasLegacyPricing) &&
+    editData?.billingMode !== 'tiered_expr' &&
+    !billingExpr.trim()
   let previewRequest = ''
-  if (pricingMode === 'per-token' && watchedValues.name.trim()) {
+  if (canPreviewLegacyPricing && watchedValues.name.trim()) {
     try {
       previewRequest = JSON.stringify({
         model_name: watchedValues.name.trim(),
         pricing: pricingFromDraft({
           ...watchedValues,
-          billingMode: 'per-token',
+          billingMode: legacyPreviewMode,
         }),
       })
     } catch {
@@ -546,30 +550,20 @@ export const ModelPricingEditorPanel = forwardRef<
     }
   }
 
-  const handleModeChange = (value: string) => {
-    conversionGeneration.current += 1
-    setConversionReason('')
-    const nextMode = value as PricingMode
-    setPricingMode(nextMode)
-    if (nextMode === 'tiered_expr' && !billingExpr) {
-      setBillingExpr(defaultTaskBillingExpr || DEFAULT_TOKEN_BILLING_EXPR)
-    }
-  }
-
   const previewRows = useMemo(() => {
     let previewLanes = {
       promptPrice,
       prices: lanePrices,
       enabled: laneEnabled,
     }
-    if (pricingMode === 'per-token' && effectivePreview) {
+    if (canPreviewLegacyPricing && effectivePreview) {
       previewLanes = createInitialLaneState(
         pricingRow(watchedValues.name, effectivePreview.effective)
       )
     }
     return buildPreviewRows(
       watchedValues,
-      pricingMode,
+      canPreviewLegacyPricing ? legacyPreviewMode : pricingMode,
       resolvedBillingExpr,
       requestRuleExpr,
       previewLanes.promptPrice,
@@ -582,6 +576,8 @@ export const ModelPricingEditorPanel = forwardRef<
     )
   }, [
     resolvedBillingExpr,
+    canPreviewLegacyPricing,
+    legacyPreviewMode,
     laneEnabled,
     lanePrices,
     pricingMode,
@@ -721,17 +717,25 @@ export const ModelPricingEditorPanel = forwardRef<
     ]
   )
 
+  // Legacy per-token/per-request inputs are no longer editable in the UI, but
+  // stored values still need a one-click migration path to an expression.
+  const buildLegacyConversionDraft = () =>
+    ({
+      ...buildSubmitData(form.getValues()),
+      billingMode: hasValue(editData?.price) ? 'per-request' : 'per-token',
+    }) satisfies ModelRatioData
+
   const convertPricing = async () => {
     if (
       conversion.isPending ||
       conversionPreview ||
       billingExpr.trim() ||
-      pricingMode === 'tiered_expr'
+      !hasLegacyPricing
     ) {
       return
     }
     if (!(await form.trigger()) || !validatePricingValues()) return
-    const draft = buildSubmitData(form.getValues())
+    const draft = buildLegacyConversionDraft()
     const generation = ++conversionGeneration.current
     setConversionReason('')
     try {
@@ -741,7 +745,7 @@ export const ModelPricingEditorPanel = forwardRef<
         pricing,
       })
       if (generation !== conversionGeneration.current) return
-      const current = buildSubmitData(form.getValues())
+      const current = buildLegacyConversionDraft()
       if (
         current.name !== draft.name ||
         JSON.stringify(pricingFromDraft(current)) !== JSON.stringify(pricing)
@@ -776,8 +780,7 @@ export const ModelPricingEditorPanel = forwardRef<
     setConversionPreview(null)
     if (
       billingExpr.trim() ||
-      pricingMode === 'tiered_expr' ||
-      JSON.stringify(buildSubmitData(form.getValues())) !==
+      JSON.stringify(buildLegacyConversionDraft()) !==
         conversionPreview.draftFingerprint
     ) {
       setConversionReason(
@@ -795,6 +798,12 @@ export const ModelPricingEditorPanel = forwardRef<
     ref,
     () => ({
       commitDraft: async () => {
+        if (canPreviewLegacyPricing) {
+          setConversionReason(
+            'Legacy pricing is deprecated. Convert the current prices to an expression draft, then save to apply it.'
+          )
+          return null
+        }
         if (
           formElementRef.current?.querySelector('[data-billing-invalid="true"]')
         ) {
@@ -812,7 +821,7 @@ export const ModelPricingEditorPanel = forwardRef<
         return buildSubmitData(form.getValues())
       },
     }),
-    [form, validatePricingValues, buildSubmitData]
+    [canPreviewLegacyPricing, form, validatePricingValues, buildSubmitData]
   )
 
   const configureOrdinaryPricing = () => {
@@ -963,57 +972,41 @@ export const ModelPricingEditorPanel = forwardRef<
                   <Tabs
                     key={editorReloadToken}
                     value={pricingMode}
-                    onValueChange={handleModeChange}
                     className='gap-4'
                   >
-                    <TabsList className='w-full flex-wrap group-data-horizontal/tabs:h-auto'>
-                      <TabsTrigger value='tiered_expr'>
-                        {t('Expression')}
-                      </TabsTrigger>
-                      <TabsTrigger value='per-token'>
-                        {t('Per-token (deprecated)')}
-                      </TabsTrigger>
-                      <TabsTrigger value='per-request'>
-                        {t('Per-request (deprecated)')}
-                      </TabsTrigger>
-                    </TabsList>
-
-                    {pricingMode !== 'tiered_expr' && (
-                      <Alert className='border-amber-500/40 bg-amber-500/10 p-4 text-amber-900 dark:text-amber-100'>
-                        <AlertTriangle aria-hidden='true' className='size-5' />
-                        <AlertDescription className='space-y-3 text-sm text-inherit'>
-                          <p className='font-medium'>
-                            {t(
-                              'Legacy pricing is deprecated. Convert the current prices to an expression draft, then save to apply it.'
-                            )}
-                          </p>
-                          <Button
-                            type='button'
-                            className='w-full sm:w-auto'
-                            disabled={
-                              conversion.isPending ||
-                              Boolean(billingExpr.trim())
-                            }
-                            onClick={() => void convertPricing()}
-                          >
-                            {conversion.isPending
-                              ? t('Preparing conversion...')
-                              : t('Convert to expression')}
-                          </Button>
-                          {billingExpr.trim() && (
-                            <p>
+                    {hasLegacyPricing &&
+                      editData?.billingMode !== 'tiered_expr' && (
+                        <Alert className='border-amber-500/40 bg-amber-500/10 p-4 text-amber-900 dark:text-amber-100'>
+                          <AlertTriangle
+                            aria-hidden='true'
+                            className='size-5'
+                          />
+                          <AlertDescription className='space-y-3 text-sm text-inherit'>
+                            <p className='font-medium'>
                               {t(
-                                'An expression draft already exists. Open the Expression tab to keep editing it.'
+                                'Legacy pricing is deprecated. Convert the current prices to an expression draft, then save to apply it.'
                               )}
                             </p>
-                          )}
-                          {conversionReason && (
-                            <p role='status'>{t(conversionReason)}</p>
-                          )}
-                        </AlertDescription>
-                      </Alert>
-                    )}
-                    {(pricingMode !== 'tiered_expr' || wasConverted) && (
+                            <Button
+                              type='button'
+                              className='w-full sm:w-auto'
+                              disabled={
+                                conversion.isPending ||
+                                Boolean(billingExpr.trim())
+                              }
+                              onClick={() => void convertPricing()}
+                            >
+                              {conversion.isPending
+                                ? t('Preparing conversion...')
+                                : t('Convert to expression')}
+                            </Button>
+                            {conversionReason && (
+                              <p role='status'>{t(conversionReason)}</p>
+                            )}
+                          </AlertDescription>
+                        </Alert>
+                      )}
+                    {wasConverted && (
                       <p className='text-muted-foreground text-xs'>
                         {t(
                           'After conversion, expression reservation and rounding rules apply. Effective unit prices are preserved; individual rounded charges may differ.'
@@ -1044,7 +1037,7 @@ export const ModelPricingEditorPanel = forwardRef<
                                 variant='outline'
                                 size='sm'
                                 className='w-fit'
-                                onClick={() => handleModeChange('tiered_expr')}
+                                onClick={() => setPricingMode('tiered_expr')}
                               >
                                 {t('Configure task pricing')}
                               </Button>

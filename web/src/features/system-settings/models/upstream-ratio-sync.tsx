@@ -94,7 +94,7 @@ type SyncPreview = {
   exchangeRateSummary?: string
 }
 
-export function UpstreamRatioSync() {
+export function UpstreamRatioSync(props: { upstreamPassthrough?: boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const currencyConfig = useSystemConfigStore((state) => state.config.currency)
@@ -113,6 +113,23 @@ export function UpstreamRatioSync() {
   >({})
   const [differences, setDifferences] = useState<DifferencesMap>({})
   const [prices, setPrices] = useState<PricingSyncModels>({})
+  const tablePrices = useMemo(() => {
+    if (!props.upstreamPassthrough) return prices
+    const filtered: PricingSyncModels = {}
+    for (const [model, row] of Object.entries(prices)) {
+      const upstreams = Object.fromEntries(
+        Object.entries(row.upstreams).filter(
+          ([, candidate]) =>
+            typeof candidate.billing_expr === 'string' &&
+            candidate.billing_expr.trim() !== ''
+        )
+      )
+      if (Object.keys(upstreams).length > 0) {
+        filtered[model] = { ...row, upstreams }
+      }
+    }
+    return filtered
+  }, [prices, props.upstreamPassthrough])
   const [selections, setSelections] = useState<
     Record<string, { source: string; adjustment: PriceAdjustment }>
   >({})
@@ -290,14 +307,21 @@ export function UpstreamRatioSync() {
       setSelections((previous) => {
         const next = { ...previous }
         for (const entry of selected) {
-          if (!prices[entry.model]?.upstreams[entry.source]) continue
+          const candidate = prices[entry.model]?.upstreams[entry.source]
+          if (!candidate) continue
+          if (
+            props.upstreamPassthrough &&
+            typeof candidate.billing_expr !== 'string'
+          ) {
+            continue
+          }
           if (next[entry.model]?.source === entry.source) continue
           next[entry.model] = { source: entry.source, adjustment: 'keep' }
         }
         return next
       })
     },
-    [prices]
+    [prices, props.upstreamPassthrough]
   )
   const handleUnselectPrices = useCallback((models: string[]) => {
     setSelections((previous) => {
@@ -308,6 +332,7 @@ export function UpstreamRatioSync() {
   }, [])
   const handleAdjustPrices = useCallback(
     (models: string[], adjustment: PriceAdjustment) => {
+      if (props.upstreamPassthrough) return
       setSelections((previous) => {
         const next = { ...previous }
         for (const model of models) {
@@ -316,7 +341,7 @@ export function UpstreamRatioSync() {
         return next
       })
     },
-    []
+    [props.upstreamPassthrough]
   )
   const handleApplySync = () => {
     if (!pricingBaseline || hasAdjustmentErrors) return
@@ -326,6 +351,12 @@ export function UpstreamRatioSync() {
       const selected = adjustedPrices[model]?.values
       const row = prices[model]
       if (!row || !selected) return
+      if (
+        props.upstreamPassthrough &&
+        typeof selected.billing_expr !== 'string'
+      ) {
+        continue
+      }
       resolutions[model] = selected
       let adjustment = t('Keep source price')
       if (entry.adjustment === 'divide') {
@@ -388,13 +419,21 @@ export function UpstreamRatioSync() {
   return (
     <div className='flex h-full min-h-0 flex-col gap-3'>
       <div className='flex shrink-0 flex-wrap items-center gap-2'>
-        <PriceAdjustmentSelect
-          value={null}
-          currency={currency}
-          label={t('Set selected prices')}
-          disabled={isLoading || !Object.keys(selections).length}
-          onChange={(mode) => handleAdjustPrices(Object.keys(selections), mode)}
-        />
+        {props.upstreamPassthrough ? (
+          <span className='text-muted-foreground text-xs'>
+            {t('Upstream prices are imported literally without adjustments.')}
+          </span>
+        ) : (
+          <PriceAdjustmentSelect
+            value={null}
+            currency={currency}
+            label={t('Set selected prices')}
+            disabled={isLoading || !Object.keys(selections).length}
+            onChange={(mode) =>
+              handleAdjustPrices(Object.keys(selections), mode)
+            }
+          />
+        )}
         <span className='text-muted-foreground text-xs'>
           {isValidPricingCurrency(currency)
             ? t('Current exchange rate: 1 USD = {{rate}} {{currency}}', {
@@ -431,13 +470,15 @@ export function UpstreamRatioSync() {
                 {t('Select price sources')}
               </Button>
             }
-            prices={prices}
+            prices={tablePrices}
             differences={differences}
             selectedSources={selectedSources}
-            adjustments={adjustments}
+            adjustments={props.upstreamPassthrough ? {} : adjustments}
             adjustedPrices={adjustedPrices}
             currency={currency}
-            onAdjustPrices={handleAdjustPrices}
+            onAdjustPrices={
+              props.upstreamPassthrough ? undefined : handleAdjustPrices
+            }
             isDisabled={isLoading}
             isSyncing={fetchMutation.isPending || loadingBaseline}
             onSelectPrices={handleSelectPrices}
@@ -452,47 +493,49 @@ export function UpstreamRatioSync() {
               count: Object.keys(selectedSources).length,
             })}
           </span>
-          {adjustedCount > 0 && (
+          {!props.upstreamPassthrough && adjustedCount > 0 && (
             <span className='text-muted-foreground text-sm'>
               {t('Exchange rate adjustments: {{count}}', {
                 count: adjustedCount,
               })}
             </span>
           )}
-          <ButtonGroup aria-label={t('Set selected prices')}>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              className='tabular-nums'
-              disabled={batchAdjustmentDisabled}
-              aria-label={t('Multiply by exchange rate (× {{rate}})', {
-                rate: String(rate ?? '—'),
-              })}
-              title={t('Multiply by exchange rate (× {{rate}})', {
-                rate: String(rate ?? '—'),
-              })}
-              onClick={() => handleAdjustPrices(selectedModels, 'multiply')}
-            >
-              × {rate ?? '—'}
-            </Button>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              className='tabular-nums'
-              disabled={batchAdjustmentDisabled}
-              aria-label={t('Divide by exchange rate (÷ {{rate}})', {
-                rate: String(rate ?? '—'),
-              })}
-              title={t('Divide by exchange rate (÷ {{rate}})', {
-                rate: String(rate ?? '—'),
-              })}
-              onClick={() => handleAdjustPrices(selectedModels, 'divide')}
-            >
-              ÷ {rate ?? '—'}
-            </Button>
-          </ButtonGroup>
+          {!props.upstreamPassthrough && (
+            <ButtonGroup aria-label={t('Set selected prices')}>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                className='tabular-nums'
+                disabled={batchAdjustmentDisabled}
+                aria-label={t('Multiply by exchange rate (× {{rate}})', {
+                  rate: String(rate ?? '—'),
+                })}
+                title={t('Multiply by exchange rate (× {{rate}})', {
+                  rate: String(rate ?? '—'),
+                })}
+                onClick={() => handleAdjustPrices(selectedModels, 'multiply')}
+              >
+                × {rate ?? '—'}
+              </Button>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                className='tabular-nums'
+                disabled={batchAdjustmentDisabled}
+                aria-label={t('Divide by exchange rate (÷ {{rate}})', {
+                  rate: String(rate ?? '—'),
+                })}
+                title={t('Divide by exchange rate (÷ {{rate}})', {
+                  rate: String(rate ?? '—'),
+                })}
+                onClick={() => handleAdjustPrices(selectedModels, 'divide')}
+              >
+                ÷ {rate ?? '—'}
+              </Button>
+            </ButtonGroup>
+          )}
           {Object.keys(selectedSources).length > 0 && (
             <Button
               variant='ghost'

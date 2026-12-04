@@ -17,10 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 import { ROLE } from '@/lib/roles'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { updateUserSettings } from '../api'
 import { NotificationTab } from '../components/tabs/notification-tab'
@@ -31,7 +35,6 @@ const profile: UserProfile = {
   username: 'alice',
   display_name: 'Alice',
   role: 1,
-  group: 'default',
   quota: 1000000,
   used_quota: 0,
   request_count: 0,
@@ -56,6 +59,15 @@ const settings = {
   upstream_model_update_notify_enabled: true,
 }
 
+beforeEach(() => {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
+  })
+})
 afterEach(() => vi.restoreAllMocks())
 
 /** The body a PUT sends over the wire: undefined fields are left out. */
@@ -341,5 +353,37 @@ describe('notifications a user receives', () => {
     )
     await save(onUpdate)
     expect(sentBody(put)).toMatchObject({ channel_notify_enabled: true })
+  })
+})
+
+describe('reminder threshold display', () => {
+  it('shows the stored amount without float noise when quota does not round-trip', () => {
+    // 205479 quota units at 500000 units per CNY 7.3 is 3.000003152..., which
+    // used to be shown verbatim in the input.
+    useSystemConfigStore.getState().setConfig({
+      currency: {
+        ...DEFAULT_CURRENCY_CONFIG,
+        quotaDisplayType: 'CNY',
+        usdExchangeRate: 7.3,
+      },
+    })
+    render(
+      <NotificationTab
+        profile={{
+          ...profile,
+          setting: JSON.stringify({
+            ...settings,
+            quota_warning_threshold: 205479,
+          }),
+        }}
+        onUpdate={vi.fn()}
+        quotaRemindEnabled
+        quotaRemindThreshold={1000}
+      />
+    )
+
+    expect(
+      screen.getByRole('spinbutton', { name: 'Reminder threshold (CNY)' })
+    ).toHaveValue(3)
   })
 })

@@ -36,6 +36,7 @@ import {
   messagesSchema,
   parameterEnabledSchema,
   playgroundConfigSchema,
+  selectedTokenIdSchema,
 } from './storage-schema'
 
 type StoredEnvelope<T> = {
@@ -397,6 +398,41 @@ export function saveMessages(messages: Message[]): void {
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error('Failed to save messages:', error)
+  }
+}
+
+/**
+ * Load the selected API key id from localStorage
+ */
+export function loadSelectedTokenId(): number | null {
+  try {
+    const saved = readStoredValue(STORAGE_KEYS.API_KEY)
+    if (saved == null) return null
+
+    const parsed = selectedTokenIdSchema.safeParse(unwrapStoredValue(saved))
+    return parsed.success ? parsed.data : null
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to load selected API key:', error)
+  }
+  return null
+}
+
+/**
+ * Save the selected API key id to localStorage
+ */
+export function saveSelectedTokenId(tokenId: number | null): void {
+  try {
+    if (tokenId == null) {
+      const key = getUserStorageKey(STORAGE_KEYS.API_KEY)
+      if (key) localStorage.removeItem(key)
+      return
+    }
+
+    writeStoredValue(STORAGE_KEYS.API_KEY, tokenId)
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to save selected API key:', error)
   }
 }
 

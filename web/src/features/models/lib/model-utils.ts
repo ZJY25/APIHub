@@ -209,20 +209,17 @@ export function getModelChannelState(model: Model) {
     }
     return {
       label: 'Metadata only',
-      description:
-        'No channel is configured. This model will not appear in the model square.',
+      description: 'No channel is configured for this model.',
     }
   }
   if (available === 0) {
     return {
       label: 'No available channels',
-      description:
-        'No channel is currently available. This model will not appear in the model square.',
+      description: 'No channel is currently available for this model.',
     }
   }
   return {
     label: 'Available channels: {{count}}',
-    description:
-      'Listing also depends on metadata visibility and the user’s group access.',
+    description: 'Requests are routed through the configured channels.',
   }
 }

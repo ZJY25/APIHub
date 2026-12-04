@@ -376,9 +376,7 @@ export function extractUsage(){return {old_units:2};}
 			}
 
 			c, info := newTaskSubmitContext(t, "alias-model", mapping)
-			c.Set("group", "default")
-			info.UserGroup = "default"
-			info.UsingGroup = "default"
+			info.Billing = &imageReservation{limit: 1 << 30}
 			source := testCase.source
 			if source == "" {
 				source = billingFallbackPlugin
@@ -462,11 +460,9 @@ func TestSharedTaskBillingExpressionSelectionAndFrozenSettlement(t *testing.T) {
 				billing_setting.PluginBillingExprOption: string(rawVariants), "billing_setting.billing_mode": string(modes), "billing_setting.billing_expr": string(expressions),
 			}))
 			c, info := newTaskSubmitContext(t, tc.model, tc.mapping)
-			c.Set("group", "default")
 			c.Set("task_plugin_key", tc.plugin)
-			info.UserGroup = "default"
-			info.UsingGroup = "default"
 			info.OriginModelName = tc.model
+			info.Billing = &imageReservation{limit: 1 << 30}
 			plugin, ok := registry.Generation().Get(tc.plugin)
 			require.True(t, ok)
 			c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: registry.Generation(), Plugin: plugin})
@@ -542,7 +538,7 @@ func TestSharedEndpointBillingKeepsOrdinaryAndPluginPricesSeparate(t *testing.T)
 			require.NoError(t, err)
 			require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
 				"billing_setting.billing_mode": string(modes), "billing_setting.billing_expr": string(expressions),
-				billing_setting.PluginBillingExprOption: string(overrides), "group_ratio_setting.group_ratio": `{"default":1}`,
+				billing_setting.PluginBillingExprOption: string(overrides),
 			}))
 			prices, err := common.Marshal(map[string]float64{name: 0.04})
 			require.NoError(t, err)
@@ -563,7 +559,7 @@ func TestSharedEndpointBillingKeepsOrdinaryAndPluginPricesSeparate(t *testing.T)
 			ordinaryContext.Request.Header.Set("Accept-Language", "en")
 			ordinaryContext.Set(pluginruntime.ContextKeyRelayEndpoint, pluginruntime.PinnedEndpoint{Generation: registry.Generation(), Model: name, MappedModel: mappedModel, Candidates: candidates})
 			ordinary := &relaycommon.RelayInfo{
-				OriginModelName: name, UserGroup: "default", UsingGroup: "default", RelayFormat: kittypes.RelayFormatOpenAIImage,
+				OriginModelName: name, RelayFormat: kittypes.RelayFormatOpenAIImage,
 				Request: &kitdto.ImageRequest{Model: name, N: common.GetPointer(uint(2))}, BillingRequestInput: &billingexpr.RequestInput{},
 			}
 			ordinaryPrice, err := helper.ModelPriceHelper(ordinaryContext, ordinary, 1000, &kittypes.TokenCountMeta{})
@@ -577,9 +573,9 @@ func TestSharedEndpointBillingKeepsOrdinaryAndPluginPricesSeparate(t *testing.T)
 			}
 
 			pluginContext, task := newTaskSubmitContext(t, name, mapping)
-			pluginContext.Set("group", "default")
 			pluginContext.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: registry.Generation(), Plugin: plugin})
-			task.OriginModelName, task.UserGroup, task.UsingGroup = name, "default", "default"
+			task.OriginModelName = name
+			task.Billing = &imageReservation{limit: 1 << 30}
 			_, taskErr := RelayTaskSubmit(pluginContext, task)
 			require.NotNil(t, taskErr) // This fixture stops at reservation, before upstream submission.
 			assert.NotEqual(t, "model_price_error", taskErr.Code)
@@ -647,8 +643,6 @@ export function parseTaskResult() { return {status:"SUCCESS"}; }
 
 			c, info := newTaskSubmitContext(t, "declared-model", "")
 			common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, server.URL)
-			c.Set("group", "default")
-			info.UserGroup, info.UsingGroup = "default", "default"
 			info.OriginModelName = "declared-model"
 			// An existing reservation stands in for the wallet so the fixture reaches the upstream call.
 			info.Billing = &imageReservation{limit: 1 << 30}
@@ -707,7 +701,6 @@ export function extractUsage() { return {seconds:2}; }
 				billing_setting.PluginBillingExprOption: string(expressions),
 				"billing_setting.billing_mode":          `{}`,
 				"billing_setting.billing_expr":          `{}`,
-				"group_ratio_setting.group_ratio":       `{"default":1}`,
 			}))
 			registry := pluginruntime.NewRegistry()
 			for _, key := range []string{"retry-a", "retry-b"} {
@@ -732,8 +725,7 @@ export function extractUsage() { return {seconds:2}; }
 			defer server.Close()
 
 			c, info := newTaskSubmitContext(t, "declared-model", "")
-			c.Set("group", "default")
-			info.UserGroup, info.UsingGroup, info.OriginModelName = "default", "default", "declared-model"
+			info.OriginModelName = "declared-model"
 			info.Billing = billing
 			var result *TaskSubmitResult
 			var taskErr *dto.TaskError

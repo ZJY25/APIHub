@@ -235,16 +235,6 @@ func TestEpayCallbacksVerifyBeforeSettlement(t *testing.T) {
 			name: "topup notify", path: "/api/user/epay/notify", handler: EpayNotify,
 			status: http.StatusOK, rejectedBody: "fail", pendingBody: "success",
 		},
-		{
-			name: "subscription notify", path: "/api/subscription/epay/notify", handler: SubscriptionEpayNotify,
-			status: http.StatusOK, rejectedBody: "fail", pendingBody: "fail",
-		},
-		{
-			name: "subscription return", path: "/api/subscription/epay/return", handler: SubscriptionEpayReturn,
-			status:           http.StatusFound,
-			rejectedLocation: "https://dashboard.example.com/wallet?pay=fail",
-			pendingLocation:  "https://dashboard.example.com/wallet?pay=pending",
-		},
 	}
 	router := gin.New()
 	for _, endpoint := range endpoints {

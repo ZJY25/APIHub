@@ -36,7 +36,6 @@ import {
   type ParsedTier,
 } from './billing-expr'
 import { compileBillingExpression } from './billing-expression/parser'
-import { getDisplayGroupRatio } from './model-helpers'
 import { withPluginPricing } from './plugin-pricing'
 import {
   evaluateTaskVisualConfig,
@@ -51,7 +50,6 @@ export type DynamicPriceOptions = {
   showRechargePrice?: boolean
   priceRate?: number
   usdExchangeRate?: number
-  groupRatioMultiplier?: number
   usageSchema?: BillingUsageSchema
   now?: Date
 }
@@ -181,13 +179,6 @@ export function getTaskPricingUnit(
   return primaryField?.[1].unit ?? null
 }
 
-export function getDynamicDisplayGroupRatio(
-  model: PricingModel,
-  selectedGroup?: string
-): number {
-  return getDisplayGroupRatio(model, selectedGroup)
-}
-
 function applyRechargeRate(
   price: number,
   showWithRecharge: boolean,
@@ -202,12 +193,10 @@ export function formatDynamicUnitPrice(
   valuePerMillionTokens: number,
   options: DynamicPriceOptions
 ): string {
-  const groupRatio = options.groupRatioMultiplier ?? 1
   const priceRate = options.priceRate ?? 1
   const usdExchangeRate = options.usdExchangeRate ?? 1
   const priceUSD =
-    (valuePerMillionTokens * groupRatio) /
-    TOKEN_UNIT_DIVISORS[options.tokenUnit]
+    valuePerMillionTokens / TOKEN_UNIT_DIVISORS[options.tokenUnit]
   const displayPrice = applyRechargeRate(
     priceUSD,
     options.showRechargePrice ?? false,
@@ -227,10 +216,9 @@ export function formatTaskUsageUnitPrice(
   valuePerUnit: number,
   options: DynamicPriceOptions
 ): string {
-  const groupRatio = options.groupRatioMultiplier ?? 1
   const priceRate = options.priceRate ?? 1
   const usdExchangeRate = options.usdExchangeRate ?? 1
-  const priceUSD = valuePerUnit * groupRatio
+  const priceUSD = valuePerUnit
   const displayPrice = applyRechargeRate(
     priceUSD,
     options.showRechargePrice ?? false,

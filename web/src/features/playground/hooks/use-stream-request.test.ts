@@ -98,8 +98,8 @@ describe('latest-wins stream request coordination', () => {
       setStreaming: () => undefined,
     })
 
-    const first = controller.send(payload, noopCallbacks)
-    const second = controller.send(payload, noopCallbacks)
+    const first = controller.send(payload, null, noopCallbacks)
+    const second = controller.send(payload, null, noopCallbacks)
     firstHeaders.resolve({ Authorization: 'Bearer stale' })
     await first
     expect(sources.length).toBe(0)
@@ -122,7 +122,7 @@ describe('latest-wins stream request coordination', () => {
       setStreaming: () => undefined,
     })
 
-    const request = controller.send(payload, noopCallbacks)
+    const request = controller.send(payload, null, noopCallbacks)
     controller.stop()
     headers.resolve({ Authorization: 'Bearer ignored' })
     await request
@@ -143,13 +143,42 @@ describe('latest-wins stream request coordination', () => {
       setStreaming: (streaming) => streamingStates.push(streaming),
     })
 
-    const request = controller.send(payload, noopCallbacks)
+    const request = controller.send(payload, null, noopCallbacks)
     controller.dispose()
     headers.resolve({ Authorization: 'Bearer ignored' })
     await request
 
     expect(sourceCount).toBe(0)
     expect(streamingStates).toEqual([false])
+  })
+
+  test('uses the API key and /v1 endpoint when a key is provided', async () => {
+    const calls: Array<{ url: string; headers: Record<string, string> }> = []
+    let getHeadersCalls = 0
+    const controller = createStreamRequestController({
+      getHeaders: async () => {
+        getHeadersCalls += 1
+        return { Authorization: 'Bearer session' }
+      },
+      createSource: (url, _payload, headers) => {
+        calls.push({ url, headers })
+        return new FakeStreamSource()
+      },
+      setStreaming: () => undefined,
+    })
+
+    await controller.send(payload, 'sk-test-key', noopCallbacks)
+
+    expect(getHeadersCalls).toBe(0)
+    expect(calls).toEqual([
+      {
+        url: '/v1/chat/completions',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer sk-test-key',
+        },
+      },
+    ])
   })
 
   test('closes the previous source and ignores all of its later events', async () => {
@@ -179,8 +208,8 @@ describe('latest-wins stream request coordination', () => {
       onError: () => undefined,
     }
 
-    await controller.send(payload, callbacks)
-    const second = controller.send(payload, callbacks)
+    await controller.send(payload, null, callbacks)
+    const second = controller.send(payload, null, callbacks)
     expect(sources[0]?.closed).toBe(true)
     sources[0]?.emit(
       'message',

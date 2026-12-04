@@ -47,6 +47,12 @@ func GetStatus(c *gin.Context) {
 
 	legalSetting := system_setting.GetLegalSettings()
 
+	// USD is no longer offered: every deployment displays amounts in CNY.
+	quotaDisplayType := operation_setting.GetQuotaDisplayType()
+	if quotaDisplayType == "USD" {
+		quotaDisplayType = "CNY"
+	}
+
 	data := gin.H{
 		"version":                     common.Version,
 		"start_time":                  common.StartTime,
@@ -74,7 +80,7 @@ func GetStatus(c *gin.Context) {
 		"quota_per_unit":              common.QuotaPerUnit,
 		// 兼容旧前端：保留 display_in_currency，同时提供新的 quota_display_type
 		"display_in_currency":           operation_setting.IsCurrencyDisplay(),
-		"quota_display_type":            operation_setting.GetQuotaDisplayType(),
+		"quota_display_type":            quotaDisplayType,
 		"custom_currency_symbol":        operation_setting.GetGeneralSetting().CustomCurrencySymbol,
 		"custom_currency_exchange_rate": operation_setting.GetGeneralSetting().CustomCurrencyExchangeRate,
 		"enable_batch_update":           common.BatchUpdateEnabled,
@@ -90,7 +96,6 @@ func GetStatus(c *gin.Context) {
 		"register_enabled":              common.RegisterEnabled,
 		"password_login_enabled":        common.PasswordLoginEnabled,
 		"password_register_enabled":     common.PasswordRegisterEnabled,
-		"default_use_auto_group":        setting.DefaultUseAutoGroup,
 
 		"password_login_encryption_enabled": common.PasswordLoginEncryptionEnabled,
 
@@ -108,25 +113,26 @@ func GetStatus(c *gin.Context) {
 		"HeaderNavModules":    common.OptionMap["HeaderNavModules"],
 		"SidebarModulesAdmin": common.OptionMap["SidebarModulesAdmin"],
 
-		"oidc_enabled":                system_setting.GetOIDCSettings().Enabled,
-		"oidc_client_id":              system_setting.GetOIDCSettings().ClientId,
-		"oidc_authorization_endpoint": system_setting.GetOIDCSettings().AuthorizationEndpoint,
-		"oidc_display_name":           system_setting.GetOIDCSettings().GetEffectiveDisplayName(),
-		"passkey_login":               passkeySetting.Enabled,
-		"passkey_display_name":        passkeySetting.RPDisplayName,
-		"passkey_rp_id":               passkeySetting.EffectiveRPID(),
-		"passkey_rp_ids":              passkeySetting.RelyingPartyIDs(),
-		"passkey_allow_insecure":      passkeySetting.AllowInsecureOrigin,
-		"passkey_user_verification":   passkeySetting.UserVerification,
-		"passkey_attachment":          passkeySetting.AttachmentPreference,
-		"setup":                       constant.Setup,
-		"user_agreement_enabled":      legalSetting.UserAgreement != "",
-		"privacy_policy_enabled":      legalSetting.PrivacyPolicy != "",
-		"checkin_enabled":             operation_setting.GetCheckinSetting().Enabled,
-		"log_export_enabled":          operation_setting.GetLogSetting().UserExportEnabled,
-		"log_max_range_days":          operation_setting.GetLogSetting().MaxRangeDays,
-		"quota_remind_enabled":        common.QuotaRemindEnabled,
-		"quota_remind_threshold":      common.QuotaRemindThreshold,
+		"oidc_enabled":                    system_setting.GetOIDCSettings().Enabled,
+		"oidc_client_id":                  system_setting.GetOIDCSettings().ClientId,
+		"oidc_authorization_endpoint":     system_setting.GetOIDCSettings().AuthorizationEndpoint,
+		"oidc_display_name":               system_setting.GetOIDCSettings().GetEffectiveDisplayName(),
+		"passkey_login":                   passkeySetting.Enabled,
+		"passkey_display_name":            passkeySetting.RPDisplayName,
+		"passkey_rp_id":                   passkeySetting.EffectiveRPID(),
+		"passkey_rp_ids":                  passkeySetting.RelyingPartyIDs(),
+		"passkey_allow_insecure":          passkeySetting.AllowInsecureOrigin,
+		"passkey_user_verification":       passkeySetting.UserVerification,
+		"passkey_attachment":              passkeySetting.AttachmentPreference,
+		"setup":                           constant.Setup,
+		"user_agreement_enabled":          legalSetting.UserAgreement != "",
+		"privacy_policy_enabled":          legalSetting.PrivacyPolicy != "",
+		"checkin_enabled":                 operation_setting.GetCheckinSetting().Enabled,
+		"log_export_enabled":              operation_setting.GetLogSetting().UserExportEnabled,
+		"log_max_range_days":              operation_setting.GetLogSetting().MaxRangeDays,
+		"quota_remind_enabled":            common.QuotaRemindEnabled,
+		"quota_remind_threshold":          common.QuotaRemindThreshold,
+		"channel_balance_alert_threshold": common.ChannelBalanceAlertThreshold,
 	}
 
 	// 根据启用状态注入可选内容

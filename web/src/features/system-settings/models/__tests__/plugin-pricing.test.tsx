@@ -333,38 +333,50 @@ function renderEditor(
   return { ref, dirty }
 }
 
-it('shows and removes a single provider override while retaining the per-call default', async () => {
+it('shows and removes a single provider override while retaining the model-level expression', async () => {
   const expression = 'tier("base", u("seconds") * 0.4)'
+  const override = 'tier("base", u("seconds") * 0.6)'
   const { ref } = renderEditor(
     {
       name: 'shared',
-      billingMode: 'per-request',
-      price: '0.25',
-      pluginBillingExpr: { alpha: expression },
+      billingMode: 'tiered_expr',
+      billingExpr: expression,
+      pluginBillingExpr: { alpha: override },
     },
     [
       {
         plugin_key: 'alpha',
         plugin_name: 'Alpha',
         usage_schema: { seconds: { type: 'number', unit: 'second' } },
-        configured: expression,
-        effective: expression,
+        configured: override,
+        effective: override,
         compatible: true,
       },
     ]
   )
   expect(
-    screen.getByRole('tab', { name: 'Per-request (deprecated)' })
-  ).toHaveAttribute('aria-selected', 'true')
+    within(screen.getByRole('tabpanel', { name: 'Default' })).getByRole(
+      'textbox',
+      { name: 'seconds' }
+    )
+  ).toBeVisible()
   const user = userEvent.setup()
   await user.click(screen.getByRole('tab', { name: 'Alpha' }))
+  const alphaPanel = screen.getByRole('tabpanel', { name: 'Alpha' })
+  expect(
+    within(alphaPanel).getByRole('textbox', { name: 'seconds' })
+  ).toHaveValue('0.6')
   await user.click(
-    screen.getByRole('switch', { name: 'Set separately for this provider' })
+    within(alphaPanel).getByRole('switch', {
+      name: 'Set separately for this provider',
+    })
   )
-  expect(screen.getByText('Use model-level pricing')).toBeVisible()
+  expect(
+    within(alphaPanel).getByText('Use model-level expression')
+  ).toBeVisible()
   expect(await ref.current?.commitDraft()).toMatchObject({
-    billingMode: 'per-request',
-    price: '0.25',
+    billingMode: 'tiered_expr',
+    billingExpr: expression,
     pluginBillingExpr: {},
   })
 })
@@ -410,13 +422,7 @@ it('opens task expression pricing when only provider metadata supplies a schema'
       compatible: false,
     }))
   )
-  await waitFor(() =>
-    expect(screen.getByRole('tab', { name: 'Expression' })).toHaveAttribute(
-      'aria-selected',
-      'true'
-    )
-  )
-  expect(screen.getByRole('textbox', { name: 'seconds' })).toBeVisible()
+  expect(await screen.findByRole('textbox', { name: 'seconds' })).toBeVisible()
 })
 
 it('configures ordinary OpenAI pricing while preserving inherited and saved plugin prices', async () => {
@@ -493,9 +499,10 @@ it('starts ordinary image pricing per returned image and keeps the plugin image 
   await user.type(price, '0.02')
   expect(
     within(screen.getByRole('tabpanel', { name: 'Ordinary OpenAI' })).getByRole(
-      'tablist'
+      'textbox',
+      { name: 'Price per image' }
     )
-  ).toHaveClass('flex-wrap')
+  ).toBeVisible()
   const ordinary = screen.getByRole('tab', { name: 'Ordinary OpenAI' })
   await user.click(ordinary)
   await user.keyboard('{ArrowRight}{Enter}')

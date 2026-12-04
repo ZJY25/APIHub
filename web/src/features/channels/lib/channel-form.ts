@@ -212,7 +212,7 @@ export const channelFormSchema = z
     key: z.string(),
     openai_organization: z.string().optional(),
     models: z.string().min(1, ERROR_MESSAGES.REQUIRED_MODELS),
-    group: z.array(z.string()).min(1, ERROR_MESSAGES.REQUIRED_GROUP),
+    department_ids: z.array(z.number()),
     model_mapping: z
       .string()
       .optional()
@@ -250,6 +250,10 @@ export const channelFormSchema = z
       .optional()
       .refine(isOptionalJsonObject, ERROR_MESSAGES.INVALID_JSON),
     settings: z
+      .string()
+      .optional()
+      .refine(isOptionalJsonObject, ERROR_MESSAGES.INVALID_JSON),
+    model_prices: z
       .string()
       .optional()
       .refine(isOptionalJsonObject, ERROR_MESSAGES.INVALID_JSON),
@@ -438,7 +442,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   key: '',
   openai_organization: '',
   models: '',
-  group: ['default'],
+  department_ids: [],
   model_mapping: '',
   priority: 0,
   weight: 0,
@@ -452,6 +456,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   param_override: '',
   header_override: '',
   settings: '{}',
+  model_prices: '',
   other: '',
   multi_key_mode: 'single',
   multi_key_type: 'random',
@@ -565,10 +570,13 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
   let advancedCustom = ''
+  let modelPrices = ''
 
   if (channel.settings) {
     try {
       const parsed = JSON.parse(channel.settings)
+      modelPrices =
+        typeof parsed.model_prices === 'string' ? parsed.model_prices : ''
       vertexKeyType = parsed.vertex_key_type || 'json'
       vertexProjectId = parsed.vertex_project_id || ''
       azureResponsesVersion = parsed.azure_responses_version || ''
@@ -609,7 +617,7 @@ export function transformChannelToFormDefaults(
     key: '', // Never populate key from backend for security
     openai_organization: channel.openai_organization || '',
     models: channel.models || '',
-    group: parseGroups(channel.group || 'default'),
+    department_ids: channel.department_ids ?? [],
     model_mapping: channel.model_mapping || '',
     priority: channel.priority || 0,
     weight: channel.weight || 0,
@@ -623,6 +631,7 @@ export function transformChannelToFormDefaults(
     param_override: channel.param_override || '',
     header_override: channel.header_override || '',
     settings: channel.settings || '{}',
+    model_prices: modelPrices,
     other: channel.other || '',
     multi_key_mode: 'single',
     multi_key_type: channel.channel_info.multi_key_mode || 'random',
@@ -711,6 +720,14 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
       // eslint-disable-next-line no-console
       console.error('Failed to parse existing settings:', error)
     }
+  }
+
+  // Add model_prices for administrators' reference only; billing ignores it.
+  const modelPrices = formData.model_prices?.trim()
+  if (modelPrices) {
+    settingsObj.model_prices = modelPrices
+  } else {
+    delete settingsObj.model_prices
   }
 
   // Add vertex_key_type for Vertex AI channels (type 41)
@@ -874,7 +891,7 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     key: formData.key,
     openai_organization: formData.openai_organization || null,
     models: formData.models,
-    group: formatGroups(formData.group),
+    department_ids: formData.department_ids,
     model_mapping: formData.model_mapping || null,
     priority: formData.priority || null,
     weight: formData.weight || null,
@@ -922,7 +939,7 @@ export function transformFormDataToUpdatePayload(
     base_url: normalizeBaseUrl(formData.base_url) || null,
     openai_organization: formData.openai_organization || null,
     models: formData.models,
-    group: formatGroups(formData.group),
+    department_ids: formData.department_ids,
     model_mapping: formData.model_mapping || null,
     priority: formData.priority ?? 0,
     weight: formData.weight ?? 0,
@@ -1001,26 +1018,8 @@ export function parseModels(models: string): string[] {
 }
 
 /**
- * Parse groups string to array
- */
-export function parseGroups(groups: string): string[] {
-  if (!groups) return []
-  return groups
-    .split(',')
-    .map((g) => g.trim())
-    .filter((g) => g.length > 0)
-}
-
-/**
  * Format models array to string
  */
 export function formatModels(models: string[]): string {
   return models.join(',')
-}
-
-/**
- * Format groups array to string
- */
-export function formatGroups(groups: string[]): string {
-  return groups.join(',')
 }

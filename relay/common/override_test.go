@@ -1561,47 +1561,6 @@ func TestApplyParamOverrideConditionByUserAndGPTModel(t *testing.T) {
 	}
 }
 
-func TestApplyParamOverrideConditionByGroupContext(t *testing.T) {
-	info := &RelayInfo{
-		UserGroup:  "vip",
-		TokenGroup: "premium",
-		UsingGroup: "priority-route",
-	}
-	ctx := BuildParamOverrideContext(info)
-	paramOverride := map[string]any{
-		"operations": []any{
-			map[string]any{
-				"path":  "service_tier",
-				"mode":  "set",
-				"value": "priority",
-				"logic": "AND",
-				"conditions": []any{
-					map[string]any{
-						"path":  "user_group",
-						"mode":  "full",
-						"value": "vip",
-					},
-					map[string]any{
-						"path":  "token_group",
-						"mode":  "full",
-						"value": "premium",
-					},
-					map[string]any{
-						"path":  "using_group",
-						"mode":  "full",
-						"value": "priority-route",
-					},
-				},
-			},
-		},
-	}
-
-	out, err := ApplyParamOverride([]byte(`{"model":"gpt-5.2"}`), paramOverride, ctx)
-
-	require.NoError(t, err)
-	require.JSONEq(t, `{"model":"gpt-5.2","service_tier":"priority"}`, string(out))
-}
-
 func TestApplyParamOverrideConditionFromRequestHeaders(t *testing.T) {
 	input := []byte(`{"temperature":0.7}`)
 	override := map[string]any{

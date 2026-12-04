@@ -61,8 +61,29 @@ func addNewRecord(type_ int, id int, value int) {
 	batchUpdateStores[type_][id] = sum
 }
 
-func batchUpdate() {
-	// check if there's any data to update
+// DiscardPendingUsedQuota drops usage that has been recorded in memory but not
+// yet flushed to the database, so a usage reset is not undone by the next
+// batch update.
+func DiscardPendingUsedQuota(userIds []int) {
+	if len(userIds) == 0 {
+		return
+	}
+	batchUpdateLocks[BatchUpdateTypeUsedQuota].Lock()
+	defer batchUpdateLocks[BatchUpdateTypeUsedQuota].Unlock()
+	for _, userId := range userIds {
+		delete(batchUpdateStores[BatchUpdateTypeUsedQuota], userId)
+	}
+}
+
+// DiscardAllPendingUsedQuota drops all in-memory usage records pending a batch
+// update, used by the global usage reset.
+func DiscardAllPendingUsedQuota() {
+	batchUpdateLocks[BatchUpdateTypeUsedQuota].Lock()
+	defer batchUpdateLocks[BatchUpdateTypeUsedQuota].Unlock()
+	clear(batchUpdateStores[BatchUpdateTypeUsedQuota])
+}
+
+func batchUpdate() { // check if there's any data to update
 	hasData := false
 	for i := range BatchUpdateTypeCount {
 		batchUpdateLocks[i].Lock()

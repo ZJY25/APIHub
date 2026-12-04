@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,8 +17,16 @@ import (
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 )
 
-var group2model2channels map[string]map[string][]int // enabled channel
-var channelsIDM map[int]*Channel                     // all channels include disabled
+var channelsIDM map[int]*Channel // all channels include disabled
+// model2channels indexes every enabled channel by the models it serves.
+// Department routing filters this index by channel2departments: a channel with
+// no binding is public.
+var model2channels map[string][]int
+
+// channel2departments holds the departments bound to each channel. A missing
+// or empty entry means the channel is public.
+var channel2departments map[int][]int
+
 // channel2advancedCustomConfig caches parsed Advanced Custom (type 58) configs so
 // path-aware selection avoids re-parsing JSON per request. Refreshed on full sync.
 var channel2advancedCustomConfig map[int]*kitdto.AdvancedCustomConfig
@@ -42,44 +50,35 @@ func InitChannelCache() {
 			}
 		}
 	}
-	var abilities []*Ability
-	DB.Find(&abilities)
-	groups := make(map[string]bool)
-	for _, ability := range abilities {
-		groups[ability.Group] = true
-	}
-	newGroup2model2channels := make(map[string]map[string][]int)
-	for group := range groups {
-		newGroup2model2channels[group] = make(map[string][]int)
-	}
+	// Build the model index used by department routing.
+	newModel2channels := make(map[string][]int)
 	for _, channel := range channels {
 		if channel.Status != common.ChannelStatusEnabled {
-			continue // skip disabled channels
+			continue
 		}
-		groups := strings.SplitSeq(channel.Group, ",")
-		for group := range groups {
-			models := channel.GetModels()
-			for _, model := range models {
-				if _, ok := newGroup2model2channels[group][model]; !ok {
-					newGroup2model2channels[group][model] = make([]int, 0)
-				}
-				newGroup2model2channels[group][model] = append(newGroup2model2channels[group][model], channel.Id)
+		for _, modelName := range channel.GetModels() {
+			if slices.Contains(newModel2channels[modelName], channel.Id) {
+				continue
 			}
+			newModel2channels[modelName] = append(newModel2channels[modelName], channel.Id)
 		}
 	}
-
-	// sort by priority
-	for group, model2channels := range newGroup2model2channels {
-		for model, channels := range model2channels {
-			sort.Slice(channels, func(i, j int) bool {
-				return newChannelId2channel[channels[i]].GetPriority() > newChannelId2channel[channels[j]].GetPriority()
-			})
-			newGroup2model2channels[group][model] = channels
-		}
+	for modelName, channelIds := range newModel2channels {
+		sort.Slice(channelIds, func(i, j int) bool {
+			return newChannelId2channel[channelIds[i]].GetPriority() > newChannelId2channel[channelIds[j]].GetPriority()
+		})
+		newModel2channels[modelName] = channelIds
+	}
+	var bindings []ChannelDepartment
+	DB.Find(&bindings)
+	newChannel2departments := make(map[int][]int, len(bindings))
+	for _, binding := range bindings {
+		newChannel2departments[binding.ChannelId] = append(newChannel2departments[binding.ChannelId], binding.DepartmentId)
 	}
 
 	channelSyncLock.Lock()
-	group2model2channels = newGroup2model2channels
+	model2channels = newModel2channels
+	channel2departments = newChannel2departments
 	//channelsIDM = newChannelId2channel
 	for i, channel := range newChannelId2channel {
 		if channel.ChannelInfo.IsMultiKey {
@@ -114,29 +113,50 @@ func SyncChannelCache(frequency int) {
 	}
 }
 
-func GetRandomSatisfiedChannel(
-	group string,
+// GetRandomSatisfiedChannelForDepartment selects a channel for a user in the
+// given department: public channels (no department binding) plus the channels
+// bound to that department.
+func GetRandomSatisfiedChannelForDepartment(
+	departmentId int,
 	model string,
 	retry int,
 	filters []dto.ChannelFilter,
 ) (*Channel, error) {
-	// if memory cache is disabled, get channel directly from database
 	if !common.MemoryCacheEnabled {
-		return GetChannel(group, model, retry, filters)
+		return GetChannelForDepartment(departmentId, model, retry, filters)
 	}
 
 	channelSyncLock.RLock()
 	defer channelSyncLock.RUnlock()
 
-	// First, try to find channels with the exact model name.
-	channels, _ := filterCandidateIDs(group2model2channels[group][model], model, filters)
-
-	// If no channels found, try to find channels with the normalized model name.
+	channels, _ := filterCandidateIDs(model2channels[model], model, filters)
 	if len(channels) == 0 {
 		normalizedModel := ratio_setting.RoutingMatchModelName(model)
-		channels, _ = filterCandidateIDs(group2model2channels[group][normalizedModel], model, filters)
+		channels, _ = filterCandidateIDs(model2channels[normalizedModel], model, filters)
 	}
+	return pickChannelByCandidates(filterChannelsForDepartment(channels, departmentId), retry, model)
+}
 
+// filterChannelsForDepartment keeps public channels and the channels bound to
+// departmentId. Callers must hold channelSyncLock.
+func filterChannelsForDepartment(channelIds []int, departmentId int) []int {
+	if len(channelIds) == 0 {
+		return channelIds
+	}
+	kept := make([]int, 0, len(channelIds))
+	for _, channelId := range channelIds {
+		departments := channel2departments[channelId]
+		if len(departments) == 0 || (departmentId > 0 && slices.Contains(departments, departmentId)) {
+			kept = append(kept, channelId)
+		}
+	}
+	return kept
+}
+
+// pickChannelByCandidates applies the retry/priority/weight rules to candidates
+// that already passed the model, filter, and department checks. Callers must
+// hold channelSyncLock.
+func pickChannelByCandidates(channels []int, retry int, model string) (*Channel, error) {
 	if len(channels) == 0 {
 		return nil, nil
 	}
@@ -182,7 +202,7 @@ func GetRandomSatisfiedChannel(
 	}
 
 	if len(targetChannels) == 0 {
-		return nil, errors.New(fmt.Sprintf("no channel found, group: %s, model: %s, priority: %d", group, model, targetPriority))
+		return nil, errors.New(fmt.Sprintf("no channel found, model: %s, priority: %d", model, targetPriority))
 	}
 
 	// smoothing factor and adjustment
@@ -258,17 +278,8 @@ func CacheUpdateChannelStatus(id int, status int) {
 		channel.Status = status
 	}
 	if status != common.ChannelStatusEnabled {
-		// delete the channel from group2model2channels
-		for group, model2channels := range group2model2channels {
-			for model, channels := range model2channels {
-				for i, channelId := range channels {
-					if channelId == id {
-						// remove the channel from the slice
-						group2model2channels[group][model] = append(channels[:i], channels[i+1:]...)
-						break
-					}
-				}
-			}
+		for model, channelIds := range model2channels {
+			model2channels[model] = slices.DeleteFunc(channelIds, func(channelId int) bool { return channelId == id })
 		}
 	}
 }

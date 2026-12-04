@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { api } from '@/lib/api'
+import { api, type ApiRequestConfig } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
 
 import { API_ENDPOINTS } from './constants'
@@ -24,30 +24,77 @@ import type {
   ChatCompletionRequest,
   ChatCompletionResponse,
   ModelOption,
-  GroupOption,
 } from './types'
+
+type TokenModelsResponse = {
+  data?: Array<{ id?: string }>
+}
+
+export function getApiKeyRequestHeaders(
+  apiKey: string
+): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  }
+}
 
 /**
  * Send chat completion request (non-streaming)
+ *
+ * With an API key the request targets the public relay endpoint, so the
+ * response follows that key's model limits, quota and billing.
  */
 export async function sendChatCompletion(
   payload: ChatCompletionRequest,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  apiKey?: string | null
 ): Promise<ChatCompletionResponse> {
-  const res = await api.post(API_ENDPOINTS.CHAT_COMPLETIONS, payload, {
+  const endpoint = apiKey
+    ? API_ENDPOINTS.TOKEN_CHAT_COMPLETIONS
+    : API_ENDPOINTS.CHAT_COMPLETIONS
+  const res = await api.post(endpoint, payload, {
     signal,
     skipErrorHandler: true,
-  } as Record<string, unknown>)
+    skipSessionAuth: Boolean(apiKey),
+    skipAuthRefresh: Boolean(apiKey),
+    headers: apiKey ? getApiKeyRequestHeaders(apiKey) : undefined,
+  } as ApiRequestConfig)
   return res.data
 }
 
 /**
  * Get user available models
+ *
+ * With an API key the list comes from the public relay endpoint, which applies
+ * that key's model limits.
  */
-export async function getUserModels(group: string): Promise<ModelOption[]> {
-  const res = await api.get(API_ENDPOINTS.USER_MODELS, {
-    params: { group },
-  })
+export async function getUserModels(
+  apiKey?: string | null
+): Promise<ModelOption[]> {
+  if (apiKey) {
+    const res = await api.get(API_ENDPOINTS.TOKEN_MODELS, {
+      skipErrorHandler: true,
+      skipSessionAuth: true,
+      skipAuthRefresh: true,
+      disableDuplicate: true,
+      headers: { Authorization: `Bearer ${apiKey}` },
+    } as ApiRequestConfig)
+    const items = (res.data as TokenModelsResponse | undefined)?.data
+    if (!Array.isArray(items)) {
+      return []
+    }
+
+    return items
+      .map((item) => item?.id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      .map((id) => ({
+        label: id,
+        value: id,
+      }))
+  }
+
+  const res = await api.get(API_ENDPOINTS.USER_MODELS)
   const { data } = res
   requireServerSuccess(data)
 
@@ -58,31 +105,5 @@ export async function getUserModels(group: string): Promise<ModelOption[]> {
   return data.data.map((model: string) => ({
     label: model,
     value: model,
-  }))
-}
-
-/**
- * Get user groups
- */
-export async function getUserGroups(): Promise<GroupOption[]> {
-  const res = await api.get(API_ENDPOINTS.USER_GROUPS)
-  const { data } = res
-  requireServerSuccess(data)
-
-  if (!data.success || !data.data) {
-    return []
-  }
-
-  const groupData = data.data as Record<
-    string,
-    { desc: string; ratio: number | string }
-  >
-
-  // label is for button display (name only); desc is for dropdown content
-  return Object.entries(groupData).map(([group, info]) => ({
-    label: group,
-    value: group,
-    ratio: info.ratio,
-    desc: info.desc,
   }))
 }

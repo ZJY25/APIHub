@@ -35,9 +35,9 @@ func SetApiRouter(router *gin.Engine) {
 		apiRouter.GET("/about", controller.GetAbout)
 		//apiRouter.GET("/midjourney", controller.GetMidjourney)
 		apiRouter.GET("/home_page_content", controller.GetHomePageContent)
-		apiRouter.GET("/pricing", middleware.HeaderNavModuleAuth("pricing"), controller.GetPricing)
+		apiRouter.GET("/pricing", middleware.UserAuth(), controller.GetPricing)
 		perfMetricsRoute := apiRouter.Group("/perf-metrics")
-		perfMetricsRoute.Use(middleware.HeaderNavModulePublicOrUserAuth("pricing"))
+		perfMetricsRoute.Use(middleware.UserAuth())
 		{
 			perfMetricsRoute.GET("/summary", controller.GetPerfMetricsSummary)
 			perfMetricsRoute.GET("", controller.GetPerfMetrics)
@@ -88,7 +88,6 @@ func SetApiRouter(router *gin.Engine) {
 			//userRoute.POST("/tokenlog", middleware.CriticalRateLimit(), controller.TokenLog)
 			userRoute.POST("/epay/notify", anonymousRequestBodyLimit, controller.EpayNotify)
 			userRoute.GET("/epay/notify", controller.EpayNotify)
-			userRoute.GET("/groups", controller.GetUserGroups)
 
 			selfRoute := userRoute.Group("/")
 			selfRoute.Use(middleware.DisableCache(), middleware.UserAuth())
@@ -96,7 +95,6 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/sessions", middleware.DisableCache(), controller.GetLoginSessions)
 				selfRoute.DELETE("/sessions/:sid", middleware.DisableCache(), controller.DeleteLoginSession)
 				selfRoute.POST("/sessions/revoke-others", middleware.DisableCache(), controller.RevokeOtherLoginSessions)
-				selfRoute.GET("/self/groups", controller.GetUserGroups)
 				selfRoute.GET("/self", controller.GetSelf)
 				selfRoute.GET("/models", controller.GetUserModels)
 				selfRoute.PUT("/self", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.UpdateSelf)
@@ -163,6 +161,8 @@ func SetApiRouter(router *gin.Engine) {
 				handlePermissionRoute(adminRoute, http.MethodGet, "/:id", authz.UserRead, controller.GetUser)
 				handlePermissionRoute(adminRoute, http.MethodPost, "/", authz.UserWrite, controller.CreateUser)
 				handlePermissionRoute(adminRoute, http.MethodPost, "/manage", authz.UserManage, controller.ManageUser)
+				handlePermissionRoute(adminRoute, http.MethodPost, "/manage/reset-usage", authz.UserManage, controller.ResetUserUsage)
+				handlePermissionRoute(adminRoute, http.MethodPost, "/manage/reset-usage/all", authz.UserManage, middleware.RequirePermission(authz.OptionWrite), controller.ResetAllUserUsage)
 				handlePermissionRoute(adminRoute, http.MethodPut, "/", authz.UserManage, controller.UpdateUser)
 				handlePermissionRoute(adminRoute, http.MethodDelete, "/:id", authz.UserWrite, controller.DeleteUser)
 				handlePermissionRoute(adminRoute, http.MethodDelete, "/:id/reset_passkey", authz.UserManage, controller.AdminResetPasskey)
@@ -186,14 +186,6 @@ func SetApiRouter(router *gin.Engine) {
 			handlePermissionRoute(orgRoute, http.MethodPut, "/teams", authz.OrgWrite, controller.UpdateTeam)
 			handlePermissionRoute(orgRoute, http.MethodPut, "/teams/:id/status", authz.OrgWrite, controller.SetTeamStatus)
 			handlePermissionRoute(orgRoute, http.MethodDelete, "/teams/:id", authz.OrgWrite, controller.DeleteTeam)
-
-			handlePermissionRoute(orgRoute, http.MethodGet, "/projects", authz.OrgRead, controller.GetProjects)
-			handlePermissionRoute(orgRoute, http.MethodPost, "/projects", authz.OrgWrite, controller.CreateProject)
-			handlePermissionRoute(orgRoute, http.MethodPut, "/projects", authz.OrgWrite, controller.UpdateProject)
-			handlePermissionRoute(orgRoute, http.MethodPut, "/projects/:id/status", authz.OrgWrite, controller.SetProjectStatus)
-			handlePermissionRoute(orgRoute, http.MethodDelete, "/projects/:id", authz.OrgWrite, controller.DeleteProject)
-			handlePermissionRoute(orgRoute, http.MethodPost, "/projects/:id/members", authz.OrgWrite, controller.AddProjectMember)
-			handlePermissionRoute(orgRoute, http.MethodDelete, "/projects/:id/members/:userId", authz.OrgWrite, controller.RemoveProjectMember)
 		}
 
 		quotaRoute := apiRouter.Group("/organization/quotas")
@@ -205,46 +197,17 @@ func SetApiRouter(router *gin.Engine) {
 			handlePermissionRoute(quotaRoute, http.MethodPost, "/teams/:id/revoke", authz.QuotaRead, controller.RevokeTeamQuota)
 			handlePermissionRoute(quotaRoute, http.MethodPost, "/teams/:id/members/:userId/grant", authz.QuotaRead, controller.GrantMemberQuota)
 			handlePermissionRoute(quotaRoute, http.MethodPost, "/teams/:id/members/:userId/revoke", authz.QuotaRead, controller.RevokeMemberQuota)
-			handlePermissionRoute(quotaRoute, http.MethodPost, "/projects/:id/allocate", authz.QuotaRead, controller.AllocateProjectQuota)
-			handlePermissionRoute(quotaRoute, http.MethodPost, "/projects/:id/revoke", authz.QuotaRead, controller.RevokeProjectQuota)
+			handlePermissionRoute(quotaRoute, http.MethodPost, "/teams/:id/member-quotas/grant", authz.QuotaRead, controller.GrantMemberQuotaBatch)
+			handlePermissionRoute(quotaRoute, http.MethodPost, "/teams/:id/member-quotas/revoke", authz.QuotaRead, controller.RevokeMemberQuotaBatch)
+			handlePermissionRoute(quotaRoute, http.MethodPut, "/teams/:id/mode", authz.QuotaRead, controller.SetTeamAllocationMode)
+			handlePermissionRoute(quotaRoute, http.MethodPut, "/teams/:id/members/:userId/mode", authz.QuotaRead, controller.SetMemberAllocationMode)
+			handlePermissionRoute(quotaRoute, http.MethodPost, "/departments/:id/members/:userId/grant", authz.QuotaRead, controller.GrantDepartmentMemberQuota)
+			handlePermissionRoute(quotaRoute, http.MethodPost, "/departments/:id/members/:userId/revoke", authz.QuotaRead, controller.RevokeDepartmentMemberQuota)
+			handlePermissionRoute(quotaRoute, http.MethodPost, "/departments/:id/member-quotas/grant", authz.QuotaRead, controller.GrantDepartmentMemberQuotaBatch)
+			handlePermissionRoute(quotaRoute, http.MethodPost, "/departments/:id/member-quotas/revoke", authz.QuotaRead, controller.RevokeDepartmentMemberQuotaBatch)
+			handlePermissionRoute(quotaRoute, http.MethodPut, "/departments/:id/members/:userId/mode", authz.QuotaRead, controller.SetDepartmentMemberAllocationMode)
 		}
 
-		// Subscription billing (plans, purchase, admin management)
-		subscriptionRoute := apiRouter.Group("/subscription")
-		subscriptionRoute.Use(middleware.UserAuth())
-		{
-			subscriptionRoute.GET("/plans", controller.GetSubscriptionPlans)
-			subscriptionRoute.GET("/self", controller.GetSubscriptionSelf)
-			subscriptionRoute.PUT("/self/preference", controller.UpdateSubscriptionPreference)
-			subscriptionRoute.POST("/balance/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestBalancePay)
-			subscriptionRoute.POST("/epay/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestEpay)
-			subscriptionRoute.POST("/stripe/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestStripePay)
-			subscriptionRoute.POST("/creem/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestCreemPay)
-			subscriptionRoute.POST("/waffo-pancake/pay", middleware.CriticalRateLimit(), controller.SubscriptionRequestWaffoPancakePay)
-		}
-		subscriptionAdminRoute := apiRouter.Group("/subscription/admin")
-		subscriptionAdminRoute.Use(middleware.AdminAuth())
-		{
-			subscriptionAdminRoute.GET("/plans", controller.AdminListSubscriptionPlans)
-			subscriptionAdminRoute.POST("/plans", controller.AdminCreateSubscriptionPlan)
-			subscriptionAdminRoute.PUT("/plans/:id", controller.AdminUpdateSubscriptionPlan)
-			subscriptionAdminRoute.PATCH("/plans/:id", controller.AdminUpdateSubscriptionPlanStatus)
-			subscriptionAdminRoute.POST("/bind", controller.AdminBindSubscription)
-			subscriptionAdminRoute.POST("/plans/:id/subscriptions/reset", controller.AdminResetPlanSubscriptions)
-
-			// User subscription management (admin)
-			subscriptionAdminRoute.GET("/users/:id/subscriptions", controller.AdminListUserSubscriptions)
-			subscriptionAdminRoute.POST("/users/:id/subscriptions", controller.AdminCreateUserSubscription)
-			subscriptionAdminRoute.POST("/users/:id/subscriptions/reset", controller.AdminResetUserSubscriptionsByPlan)
-			subscriptionAdminRoute.POST("/user_subscriptions/:id/invalidate", controller.AdminInvalidateUserSubscription)
-			subscriptionAdminRoute.DELETE("/user_subscriptions/:id", controller.AdminDeleteUserSubscription)
-		}
-
-		// Subscription payment callbacks (no auth)
-		apiRouter.POST("/subscription/epay/notify", anonymousRequestBodyLimit, controller.SubscriptionEpayNotify)
-		apiRouter.GET("/subscription/epay/notify", controller.SubscriptionEpayNotify)
-		apiRouter.GET("/subscription/epay/return", controller.SubscriptionEpayReturn)
-		apiRouter.POST("/subscription/epay/return", anonymousRequestBodyLimit, controller.SubscriptionEpayReturn)
 		optionRoute := apiRouter.Group("/option")
 		optionRoute.Use(middleware.UserAuth())
 		{
@@ -252,6 +215,8 @@ func SetApiRouter(router *gin.Engine) {
 			handlePermissionRoute(optionRoute, http.MethodGet, "/request_policy", authz.OptionRead, controller.GetRequestPolicy)
 			handlePermissionRoute(optionRoute, http.MethodPatch, "/request_policy", authz.OptionWrite, controller.UpdateRequestPolicy)
 			handlePermissionRoute(optionRoute, http.MethodPut, "/", authz.OptionWrite, controller.UpdateOption)
+			handlePermissionRoute(optionRoute, http.MethodPost, "/email/test", authz.OptionWrite, middleware.CriticalRateLimit(), controller.SendTestEmail)
+			handlePermissionRoute(optionRoute, http.MethodPost, "/exchange_rate/sync", authz.OptionWrite, controller.SyncExchangeRate)
 			handlePermissionRoute(optionRoute, http.MethodPut, "/passkey/domains", authz.OptionWrite, controller.UpdatePasskeyDomains)
 			handlePermissionRoute(optionRoute, http.MethodGet, "/model_pricing", authz.OptionRead, controller.GetModelPricingConfig)
 			handlePermissionRoute(optionRoute, http.MethodGet, "/model_pricing/issues", authz.OptionRead, controller.GetModelPricingIssues)
@@ -265,8 +230,6 @@ func SetApiRouter(router *gin.Engine) {
 			handlePermissionRoute(optionRoute, http.MethodGet, "/waffo-pancake/catalog", authz.OptionRead, controller.ListWaffoPancakeCatalog)
 			handlePermissionRoute(optionRoute, http.MethodPost, "/waffo-pancake/pair", authz.OptionWrite, controller.CreateWaffoPancakePair)
 			handlePermissionRoute(optionRoute, http.MethodPost, "/waffo-pancake/save", authz.OptionWrite, controller.SaveWaffoPancake)
-			handlePermissionRoute(optionRoute, http.MethodPost, "/waffo-pancake/subscription-product", authz.OptionWrite, controller.CreateWaffoPancakeSubscriptionProduct)
-			handlePermissionRoute(optionRoute, http.MethodGet, "/waffo-pancake/subscription-product-options", authz.OptionRead, controller.ListWaffoPancakeSubscriptionProductOptions)
 		}
 
 		// Custom OAuth provider management (root only)
@@ -322,7 +285,6 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			tokenRoute.GET("/", controller.GetAllTokens)
 			tokenRoute.GET("/search", middleware.SearchRateLimit(), controller.SearchTokens)
-			tokenRoute.GET("/auto-groups", controller.GetTokenAutoGroups)
 			tokenRoute.GET("/:id", controller.GetToken)
 			tokenRoute.POST("/:id/key", middleware.CriticalRateLimit(), middleware.DisableCache(), controller.GetTokenKey)
 			tokenRoute.POST("/", controller.AddToken)
@@ -396,11 +358,6 @@ func SetApiRouter(router *gin.Engine) {
 		logRoute.Use(middleware.CORS(), middleware.CriticalRateLimit())
 		{
 			logRoute.GET("/token", middleware.TokenAuthReadOnly(), controller.GetLogByKey)
-		}
-		groupRoute := apiRouter.Group("/group")
-		groupRoute.Use(middleware.AdminAuth())
-		{
-			groupRoute.GET("/", controller.GetGroups)
 		}
 
 		prefillGroupRoute := apiRouter.Group("/prefill_group")

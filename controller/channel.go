@@ -73,6 +73,36 @@ func clearChannelInfo(channel *model.Channel) {
 	}
 }
 
+// channelReadScope returns the department that limits a non-admin caller's
+// channel reads. Admins read every channel and get scoped=false.
+func channelReadScope(c *gin.Context) (departmentId int, scoped bool) {
+	if c.GetInt("role") >= common.RoleAdminUser {
+		return 0, false
+	}
+	return common.GetContextKeyInt(c, constant.ContextKeyUserDepartmentId), true
+}
+
+func scopeChannelQuery(c *gin.Context, query *gorm.DB) *gorm.DB {
+	departmentId, scoped := channelReadScope(c)
+	if !scoped {
+		return query
+	}
+	return model.ApplyChannelDepartmentScope(query, departmentId)
+}
+
+func filterChannelsByDepartment(channels []*model.Channel, departmentId int) []*model.Channel {
+	kept := channels[:0]
+	for _, channel := range channels {
+		if channel == nil {
+			continue
+		}
+		if len(channel.DepartmentIds) == 0 || (departmentId > 0 && slices.Contains(channel.DepartmentIds, departmentId)) {
+			kept = append(kept, channel)
+		}
+	}
+	return kept
+}
+
 func channelIDsFromChannels(channels []*model.Channel) []int {
 	ids := make([]int, 0, len(channels))
 	for _, channel := range channels {
@@ -145,9 +175,8 @@ func applyChannelStatusFilter(query *gorm.DB, statusFilter int) *gorm.DB {
 	return query
 }
 
-func buildChannelListQuery(group string, statusFilter int, typeFilter int) *gorm.DB {
+func buildChannelListQuery(statusFilter int, typeFilter int) *gorm.DB {
 	query := model.DB.Model(&model.Channel{})
-	query = model.ApplyChannelGroupFilter(query, group)
 	query = applyChannelStatusFilter(query, statusFilter)
 	if typeFilter >= 0 {
 		query = query.Where("type = ?", typeFilter)
@@ -194,7 +223,6 @@ func GetAllChannels(c *gin.Context) {
 	idSort, _ := strconv.ParseBool(c.Query("id_sort"))
 	sortOptions := model.NewChannelSortOptions(c.Query("sort_by"), c.Query("sort_order"), idSort)
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
-	groupFilter := model.NormalizeChannelGroupFilter(c.Query("group"))
 	statusParam := c.Query("status")
 	// statusFilter: -1 all, 1 enabled, 0 disabled (include auto & manual)
 	statusFilter := parseStatusFilter(statusParam)
@@ -210,13 +238,13 @@ func GetAllChannels(c *gin.Context) {
 	var total int64
 
 	if enableTagMode {
-		tags, err := model.GetPaginatedChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
+		tags, err := model.GetPaginatedChannelTags(scopeChannelQuery(c, buildChannelListQuery(statusFilter, typeFilter)), pageInfo.GetStartIdx(), pageInfo.GetPageSize())
 		if err != nil {
 			common.SysError(common.LogText("failed to get paginated tags: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to fetch tags. Please try again later")
 			return
 		}
-		total, err = model.CountChannelTags(buildChannelListQuery(groupFilter, statusFilter, typeFilter))
+		total, err = model.CountChannelTags(scopeChannelQuery(c, buildChannelListQuery(statusFilter, typeFilter)))
 		if err != nil {
 			common.SysError(common.LogText("failed to count tags: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to count tags. Please try again later")
@@ -227,7 +255,7 @@ func GetAllChannels(c *gin.Context) {
 				continue
 			}
 			var tagChannels []*model.Channel
-			err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter).Where("tag = ?", *tag)).
+			err := sortOptions.Apply(scopeChannelQuery(c, buildChannelListQuery(statusFilter, typeFilter)).Where("tag = ?", *tag)).
 				Omit("key").
 				Find(&tagChannels).Error
 			if err != nil {
@@ -238,13 +266,13 @@ func GetAllChannels(c *gin.Context) {
 			channelData = append(channelData, tagChannels...)
 		}
 	} else {
-		if err := buildChannelListQuery(groupFilter, statusFilter, typeFilter).Count(&total).Error; err != nil {
+		if err := scopeChannelQuery(c, buildChannelListQuery(statusFilter, typeFilter)).Count(&total).Error; err != nil {
 			common.SysError(common.LogText("failed to count channels: %s", err.Error()))
 			common.ApiErrorT(c, "Failed to count channels. Please try again later")
 			return
 		}
 
-		err := sortOptions.Apply(buildChannelListQuery(groupFilter, statusFilter, typeFilter)).
+		err := sortOptions.Apply(scopeChannelQuery(c, buildChannelListQuery(statusFilter, typeFilter))).
 			Limit(pageInfo.GetPageSize()).
 			Offset(pageInfo.GetStartIdx()).
 			Omit("key").
@@ -260,7 +288,7 @@ func GetAllChannels(c *gin.Context) {
 		clearChannelInfo(datum)
 	}
 
-	countQuery := buildChannelListQuery(groupFilter, statusFilter, -1)
+	countQuery := scopeChannelQuery(c, buildChannelListQuery(statusFilter, -1))
 	var results []struct {
 		Type  int64
 		Count int64
@@ -330,6 +358,17 @@ func FetchUpstreamModels(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	if departmentId, scoped := channelReadScope(c); scoped {
+		visible, err := model.ChannelVisibleToDepartment(channel.Id, departmentId)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		if !visible {
+			common.ApiErrorT(c, "Channel does not exist")
+			return
+		}
+	}
 
 	ids, err := fetchChannelUpstreamModelIDs(channel)
 	if err != nil {
@@ -362,7 +401,6 @@ func FixChannelsAbilities(c *gin.Context) {
 
 func SearchChannels(c *gin.Context) {
 	keyword := c.Query("keyword")
-	group := c.Query("group")
 	modelKeyword := c.Query("model")
 	statusParam := c.Query("status")
 	statusFilter := parseStatusFilter(statusParam)
@@ -371,7 +409,7 @@ func SearchChannels(c *gin.Context) {
 	enableTagMode, _ := strconv.ParseBool(c.Query("tag_mode"))
 	channelData := make([]*model.Channel, 0)
 	if enableTagMode {
-		tags, err := model.SearchTags(keyword, group, modelKeyword, idSort)
+		tags, err := model.SearchTags(keyword, modelKeyword, idSort)
 		if err != nil {
 			common.ApiError(c, err)
 			return
@@ -379,7 +417,7 @@ func SearchChannels(c *gin.Context) {
 		for _, tag := range tags {
 			if tag != nil && *tag != "" {
 				var tagChannels []*model.Channel
-				err := sortOptions.Apply(buildChannelListQuery(group, -1, -1).Where("tag = ?", *tag)).
+				err := sortOptions.Apply(scopeChannelQuery(c, buildChannelListQuery(-1, -1)).Where("tag = ?", *tag)).
 					Omit("key").
 					Find(&tagChannels).Error
 				if err != nil {
@@ -390,12 +428,16 @@ func SearchChannels(c *gin.Context) {
 			}
 		}
 	} else {
-		channels, err := model.SearchChannels(keyword, group, modelKeyword, idSort, sortOptions)
+		channels, err := model.SearchChannels(keyword, modelKeyword, idSort, sortOptions)
 		if err != nil {
 			common.ApiError(c, err)
 			return
 		}
 		channelData = channels
+	}
+
+	if departmentId, scoped := channelReadScope(c); scoped {
+		channelData = filterChannelsByDepartment(channelData, departmentId)
 	}
 
 	if statusFilter == common.ChannelStatusEnabled || statusFilter == 0 {
@@ -479,7 +521,19 @@ func GetChannel(c *gin.Context) {
 		return
 	}
 	if channel != nil {
+		if departmentId, scoped := channelReadScope(c); scoped {
+			visible, err := model.ChannelVisibleToDepartment(channel.Id, departmentId)
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			if !visible {
+				common.ApiErrorT(c, "Channel does not exist")
+				return
+			}
+		}
 		clearChannelInfo(channel)
+		channel.DepartmentIds, _ = model.GetChannelDepartmentIds(channel.Id)
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -911,7 +965,6 @@ type ChannelTag struct {
 	Weight         *uint   `json:"weight"`
 	ModelMapping   *string `json:"model_mapping"`
 	Models         *string `json:"models"`
-	Groups         *string `json:"groups"`
 	ParamOverride  *string `json:"param_override"`
 	HeaderOverride *string `json:"header_override"`
 }
@@ -1001,7 +1054,7 @@ func EditTagChannels(c *gin.Context) {
 		}
 		channelTag.HeaderOverride = common.GetPointer[string](trimmed)
 	}
-	err = model.EditChannelByTag(channelTag.Tag, channelTag.NewTag, channelTag.ModelMapping, channelTag.Models, channelTag.Groups, channelTag.Priority, channelTag.Weight, channelTag.ParamOverride, channelTag.HeaderOverride)
+	err = model.EditChannelByTag(channelTag.Tag, channelTag.NewTag, channelTag.ModelMapping, channelTag.Models, channelTag.Priority, channelTag.Weight, channelTag.ParamOverride, channelTag.HeaderOverride)
 	if err != nil {
 		common.ApiError(c, err)
 		return
@@ -1132,6 +1185,16 @@ func UpdateChannel(c *gin.Context) {
 
 	// Always copy the original ChannelInfo so that fields like IsMultiKey and MultiKeySize are retained.
 	channel.ChannelInfo = originChannel.ChannelInfo
+	// A patch that omits department_ids keeps the current bindings; an empty
+	// array explicitly makes the channel public again.
+	if _, provided := requestData["department_ids"]; !provided {
+		originDepartmentIds, err := model.GetChannelDepartmentIds(channel.Id)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		channel.DepartmentIds = originDepartmentIds
+	}
 
 	if channelHasSensitiveChanges(&channel, originChannel, requestData) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.ChannelSensitiveWrite) {
@@ -1234,9 +1297,6 @@ func UpdateChannel(c *gin.Context) {
 	changedFields := make([]string, 0)
 	if channel.Models != originChannel.Models {
 		changedFields = append(changedFields, "models")
-	}
-	if channel.Group != originChannel.Group {
-		changedFields = append(changedFields, "group")
 	}
 	if channel.Type != originChannel.Type {
 		changedFields = append(changedFields, "type")

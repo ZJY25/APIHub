@@ -65,7 +65,6 @@ import type { Model } from '../types'
 const metadata: Model = {
   id: 7,
   model_name: 'catalog-only',
-  square_state: 'unavailable',
   has_metadata: true,
   configured_channel_count: 0,
   name_rule: 0,
@@ -132,6 +131,18 @@ async function renderList(
         data: {
           success: true,
           data: { items, total: options.total ?? items.length },
+        },
+      }
+    }
+    if (url === '/api/status') {
+      return {
+        data: {
+          success: true,
+          data: {
+            quota_display_type: 'USD',
+            usd_exchange_rate: 1,
+            quota_per_unit: 500000,
+          },
         },
       }
     }
@@ -209,53 +220,26 @@ afterEach(async () => {
   await i18n.changeLanguage('en')
 })
 
-it('requests channel models and distinguishes catalog policy from availability using compact labels', async () => {
+it('requests channel models and explains channel availability in the connections column', async () => {
   const { get } = await renderList()
   expect(get).toHaveBeenCalledWith('/api/models/', {
     params: expect.objectContaining({ include_channel_models: true }),
   })
-  expect(screen.getAllByText('Unavailable')).toHaveLength(3)
-  const warning = screen
-    .getAllByText('Unavailable')[0]
-    .closest('[data-slot="status-badge"]')
-  expect(warning).toHaveClass('text-warning')
-  expect(warning?.querySelector('svg')).toBeInTheDocument()
-  expect(warning).not.toHaveClass('text-success')
   expect(screen.getAllByText('Missing metadata')).toHaveLength(2)
-  expect(screen.getAllByText('Channels 0 · Groups 0')).toHaveLength(3)
+  expect(screen.getAllByText('Channels 0')).toHaveLength(3)
   expect(
-    screen.queryByText(
-      'No channel is configured. This model will not appear in the model square.'
-    )
+    screen.queryByText('No channel is configured for this model.')
   ).not.toBeInTheDocument()
-  const user = userEvent.setup()
-  const trigger = screen.getAllByRole('button', {
-    name: 'Unavailable',
-  })[0]
+  const trigger = screen.getAllByText('Channels 0')[0]
   expect(trigger).toHaveAttribute(
     'title',
-    'No channel is configured. This model will not appear in the model square.'
+    'No channel is configured for this model.'
   )
-  await user.click(trigger)
-  expect(
-    await screen.findByRole('dialog', { name: 'Unavailable' })
-  ).toHaveTextContent(
-    'No channel is configured. This model will not appear in the model square.'
-  )
-  expect(trigger).toHaveAttribute('aria-expanded', 'true')
-  await user.keyboard('{Escape}')
-  await waitFor(() =>
-    expect(
-      screen.queryByRole('dialog', { name: 'Unavailable' })
-    ).not.toBeInTheDocument()
-  )
-  expect(trigger).toHaveFocus()
+  const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'catalog-only' }))
-  await user.click(screen.getByRole('tab', { name: 'Channels and groups' }))
+  await user.click(screen.getByRole('tab', { name: 'Channels' }))
   expect(
-    screen.getByText(
-      'No channel is configured. This model will not appear in the model square.'
-    )
+    screen.getByText('No channel is configured for this model.')
   ).toBeVisible()
 })
 
@@ -281,8 +265,8 @@ it('keeps channel rows individually selectable and disables metadata mutations f
   for (const name of [
     'Change vendor',
     'Clear vendor',
-    'Show selected models in model square',
-    'Hide selected models from model square',
+    'Enable selected models',
+    'Disable selected models',
     'Delete selected models',
   ]) {
     expect(within(toolbar).getByRole('button', { name })).toBeDisabled()
@@ -303,7 +287,7 @@ it('keeps long model names and translated channel labels truncated inside their 
     'provider/very-long-channel-model-with-detailed-version-and-context-window'
   await renderList([
     { ...channel, model_name: longName },
-    { ...metadata, status: 0, square_state: 'hidden' },
+    { ...metadata, status: 0 },
   ])
   expect(screen.getByText(longName)).toHaveClass('truncate')
   expect(screen.getByText('Add metadata')).toHaveClass('truncate')
@@ -311,9 +295,8 @@ it('keeps long model names and translated channel labels truncated inside their 
     await i18n.changeLanguage('fr')
   })
   const label = screen.getAllByText(
-    i18n.t('Channels {{channels}} · Groups {{groups}}', {
+    i18n.t('Channels {{channels}}', {
       channels: 0,
-      groups: 0,
     })
   )[0]
   expect(label).toHaveClass('whitespace-normal', 'sm:truncate')
@@ -322,8 +305,7 @@ it('keeps long model names and translated channel labels truncated inside their 
     await i18n.changeLanguage('zhCN')
   })
   expect(screen.getByText('缺元数据')).toBeVisible()
-  expect(screen.getByText('已隐藏')).toBeVisible()
-  expect(screen.getAllByText('渠道 0 · 分组 0')).toHaveLength(2)
+  expect(screen.getAllByText('渠道 0')).toHaveLength(2)
 })
 
 it('prefills and creates metadata only when the user explicitly saves it', async () => {
@@ -370,175 +352,13 @@ it('keeps prices and channel explanations readable in the mobile card and detail
   expect(within(price).getByText('USD / 1M tokens')).toHaveClass(
     'whitespace-normal'
   )
-  expect(screen.getByText('Channels 0 · Groups 0')).toHaveClass(
-    'whitespace-normal'
-  )
+  expect(screen.getByText('Channels 0')).toHaveClass('whitespace-normal')
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'catalog-only' }))
-  await user.click(screen.getByRole('tab', { name: 'Channels and groups' }))
+  await user.click(screen.getByRole('tab', { name: 'Channels' }))
   expect(
-    screen.getByText(
-      'No channel is configured. This model will not appear in the model square.'
-    )
+    screen.getByText('No channel is configured for this model.')
   ).toBeVisible()
-})
-
-it('uses backend square states for success, warning, hidden, and partial rows including models without metadata', async () => {
-  const activeChannels = [{ name: 'Active', type: 1 }]
-  await renderList([
-    { ...metadata, model_name: 'catalog-only' },
-    {
-      ...metadata,
-      id: 8,
-      model_name: 'enabled-model',
-      square_state: 'visible',
-      configured_channel_count: 1,
-      bound_channels: activeChannels,
-    },
-    {
-      ...metadata,
-      id: 9,
-      model_name: 'hidden-model',
-      status: 0,
-      square_state: 'hidden',
-      configured_channel_count: 1,
-      bound_channels: activeChannels,
-    },
-    {
-      ...metadata,
-      id: 10,
-      model_name: 'partial-rule-',
-      name_rule: 1,
-      square_state: 'partial',
-      configured_channel_count: 2,
-      bound_channels: activeChannels,
-    },
-    {
-      ...channel,
-      model_name: 'bare-visible',
-      square_state: 'visible',
-      bound_channels: activeChannels,
-    },
-    {
-      ...channel,
-      model_name: 'bare-hidden-by-rule',
-      square_state: 'hidden',
-      bound_channels: activeChannels,
-    },
-  ])
-  expect(screen.getByRole('button', { name: 'Display policy' })).toBeVisible()
-  for (const label of ['Unavailable', 'Partly shown']) {
-    const badge = screen.getByText(label).closest('[data-slot="status-badge"]')
-    expect(badge).toHaveClass('text-warning')
-    expect(badge?.querySelector('svg')).toBeInTheDocument()
-    expect(badge).not.toHaveClass('text-success')
-  }
-  const displayed = screen.getAllByText('Displayed')
-  expect(displayed).toHaveLength(2)
-  for (const label of displayed) {
-    expect(label.closest('[data-slot="status-badge"]')).toHaveClass(
-      'text-success'
-    )
-  }
-  const hidden = screen.getAllByText('Listing hidden')
-  expect(hidden).toHaveLength(2)
-  for (const label of hidden) {
-    expect(label.closest('[data-slot="status-badge"]')).toHaveClass(
-      'text-muted-foreground'
-    )
-  }
-  await act(async () => {
-    await i18n.changeLanguage('zhCN')
-  })
-  expect(screen.getByText('无法展示')).toBeVisible()
-  expect(screen.getByText('部分展示')).toBeVisible()
-  expect(screen.getAllByText('正常展示')).toHaveLength(2)
-  expect(screen.getAllByText('已隐藏')).toHaveLength(2)
-  for (const label of ['无法展示', '部分展示']) {
-    expect(screen.getByText(label)).toHaveClass('truncate')
-  }
-})
-
-it.each(['{Enter}', ' '])(
-  'opens the reason with %s and returns focus to the status after Escape',
-  async (key) => {
-    await renderList([metadata])
-    const user = userEvent.setup()
-    const trigger = screen.getByRole('button', {
-      name: 'Unavailable',
-    })
-    act(() => trigger.focus())
-    await user.keyboard(key)
-    expect(
-      await screen.findByRole('dialog', { name: 'Unavailable' })
-    ).toHaveTextContent('No channel is configured.')
-    await user.keyboard('{Escape}')
-    await waitFor(() =>
-      expect(trigger).toHaveAttribute('aria-expanded', 'false')
-    )
-    expect(trigger).toHaveFocus()
-  }
-)
-
-it('opens the warning icon’s own model reason and closes it on an outside click without selecting the row', async () => {
-  await renderList([metadata, channel])
-  const user = userEvent.setup()
-  const triggers = screen.getAllByRole('button', {
-    name: 'Unavailable',
-  })
-  const icon = triggers[1].querySelector('svg')
-  expect(icon).not.toBeNull()
-  await user.click(icon as SVGElement)
-  const popup = await screen.findByRole('dialog', { name: 'Unavailable' })
-  expect(popup).toHaveTextContent('No channel is currently available.')
-  expect(popup).not.toHaveTextContent('No channel is configured.')
-  expect(
-    screen.getByRole('checkbox', { name: 'Select channel-only' })
-  ).not.toBeChecked()
-  await user.click(screen.getByPlaceholderText('Filter by model name...'))
-  await waitFor(() =>
-    expect(
-      screen.queryByRole('dialog', { name: 'Unavailable' })
-    ).not.toBeInTheDocument()
-  )
-  expect(triggers[1]).toHaveAttribute('aria-expanded', 'false')
-  await user.click(triggers[0])
-  expect(
-    await screen.findByRole('dialog', { name: 'Unavailable' })
-  ).toHaveTextContent('No channel is configured.')
-})
-
-it('opens a long translated reason by touch in the mobile card without requiring the detail drawer', async () => {
-  const originalMatchMedia = window.matchMedia
-  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-    ...originalMatchMedia(query),
-    matches: query === '(max-width: 640px)',
-  }))
-  await renderList([metadata])
-  await act(async () => {
-    await i18n.changeLanguage('fr')
-  })
-  const user = userEvent.setup()
-  const trigger = screen.getByRole('button', {
-    name: i18n.t('Unavailable'),
-  })
-  await user.pointer([
-    { keys: '[TouchA>]', target: trigger },
-    { keys: '[/TouchA]' },
-  ])
-  const popup = await screen.findByRole('dialog', {
-    name: i18n.t('Unavailable'),
-  })
-  expect(popup).toHaveTextContent(
-    i18n.t(
-      'No channel is configured. This model will not appear in the model square.'
-    )
-  )
-  expect(popup).toHaveClass('whitespace-normal', 'break-words')
-  expect(popup).toHaveClass('max-w-[calc(100vw-2rem)]')
-  expect(
-    screen.queryByRole('dialog', { name: metadata.model_name })
-  ).not.toBeInTheDocument()
 })
 
 it.each([
@@ -547,6 +367,7 @@ it.each([
     effective: { ModelRatio: 1.5, CompletionRatio: 5, CacheRatio: 0.1 },
     catalog: { model_ratio: 1.5, completion_ratio: 5 },
     text: 'Input3Output15',
+    dynamic: false,
   },
   {
     name: 'single-expression',
@@ -559,6 +380,7 @@ it.each([
       billing_expr: 'tier("base", p * 3 + c * 15 + cr * 0.3)',
     },
     text: 'Input3Output15',
+    dynamic: true,
   },
   {
     name: 'tier-expression',
@@ -573,18 +395,21 @@ it.each([
         'len <= 200000 ? tier("standard", p * 3 + c * 15) : tier("long", p * 6 + c * 22.5)',
     },
     text: 'Input3Output15',
+    dynamic: true,
   },
   {
     name: 'free-request',
     effective: { ModelPrice: 0 },
     catalog: { quota_type: 1, model_price: 0 },
     text: 'Per-request0USD/request',
+    dynamic: false,
   },
   {
     name: 'free-tokens',
     effective: { ModelRatio: 0, CompletionRatio: 2 },
     catalog: { model_ratio: 0, completion_ratio: 2 },
     text: 'Input0Output0',
+    dynamic: false,
   },
   {
     name: 'free-expression',
@@ -597,10 +422,11 @@ it.each([
       billing_expr: 'tier("free", p * 0 + c * 0)',
     },
     text: 'Input0Output0',
+    dynamic: true,
   },
 ])(
-  'shows $name effective pricing like the catalog without requiring a listed model',
-  async ({ name, effective, catalog, text }) => {
+  'shows $name effective pricing without requiring a listed model',
+  async ({ name, effective, catalog, text, dynamic }) => {
     const model = { ...channel, model_name: name }
     await renderList([model], {
       pricing: [{ model_name: name, version: 'v1', configured: {}, effective }],
@@ -608,8 +434,13 @@ it.each([
     const button = screen.getByRole('button', {
       name: `View pricing for ${name}`,
     })
-    expect(button.textContent?.replaceAll(/\s/g, '')).toContain(text)
     expect(button).not.toHaveTextContent('Unset price')
+    if (dynamic) {
+      expect(button).toHaveTextContent('Dynamic Pricing')
+      expect(button).not.toHaveTextContent(text)
+      return
+    }
+    expect(button.textContent?.replaceAll(/\s/g, '')).toContain(text)
     expect(button).not.toHaveTextContent('Cache')
     render(
       <CatalogPrice
@@ -619,7 +450,6 @@ it.each([
           quota_type: 0,
           model_ratio: 0,
           completion_ratio: 0,
-          enable_groups: [],
           ...catalog,
         }}
       />
@@ -630,14 +460,7 @@ it.each([
   }
 )
 
-it('shows task tier ranges in the schema unit and converts site currency only once', async () => {
-  useSystemConfigStore.getState().setConfig({
-    currency: {
-      ...DEFAULT_CURRENCY_CONFIG,
-      quotaDisplayType: 'CNY',
-      usdExchangeRate: 7,
-    },
-  })
+it('shows a usage-based marker in the list and keeps the detailed price ranges in the drawer', async () => {
   const expression =
     'u("mode") == "pro" ? tier("pro", u("seconds") * 0.8) : tier("std", u("seconds") * 0.4)'
   const schema = {
@@ -661,11 +484,15 @@ it('shows task tier ranges in the schema unit and converts site currency only on
   const button = screen.getByRole('button', {
     name: 'View pricing for channel-only',
   })
-  expect(button).toHaveTextContent(/2.8.*5.6/)
-  expect(button).toHaveTextContent('/s')
-  expect(button).toHaveTextContent('CNY')
-  expect(button).not.toHaveTextContent('¥')
-  expect(button).not.toHaveTextContent('1M tokens')
+  expect(button).toHaveTextContent('Usage-based billing')
+  expect(button).not.toHaveTextContent('0.4')
+  expect(button).not.toHaveTextContent('/s')
+  await userEvent.click(button)
+  const preview = await screen.findByRole('region', { name: 'Current Billing' })
+  expect(preview).toHaveTextContent('0.4 – 0.8')
+  expect(preview).toHaveTextContent('/s')
+  expect(preview).toHaveTextContent('2 tiers')
+  expect(preview).not.toHaveTextContent('1M tokens')
 })
 
 it('opens the effective expression breakdown from the price without creating metadata', async () => {
@@ -697,7 +524,7 @@ it('opens the effective expression breakdown from the price without creating met
   expect(write).not.toHaveBeenCalled()
 })
 
-it('shows an unrecognized expression as special and retains its full source in pricing details', async () => {
+it('shows an unrecognized expression as dynamic pricing and retains its full source in pricing details', async () => {
   const expression = 'tier("custom", max(p * 2 + c * 8, 100))'
   await renderList([channel], {
     pricing: [
@@ -715,7 +542,7 @@ it('shows an unrecognized expression as special and retains its full source in p
   const button = screen.getByRole('button', {
     name: 'View pricing for channel-only',
   })
-  expect(button).toHaveTextContent('Special billing expression')
+  expect(button).toHaveTextContent('Dynamic Pricing')
   expect(button).not.toHaveTextContent('$2')
   expect(button).not.toHaveTextContent(expression)
   await userEvent.click(button)
@@ -736,64 +563,15 @@ it('distinguishes pending and failed pricing requests from an unset price', asyn
   expect(screen.queryByText('Unset price')).not.toBeInTheDocument()
 })
 
-it('filters actual visibility independently of policy and restores filters through browser history', async () => {
-  const { get, router } = await renderList([channel], {
-    initialUrl: '/models/metadata?page=3&status=%5B%22enabled%22%5D',
-    total: 100,
-  })
-  const user = userEvent.setup()
-  await user.click(
-    screen.getByRole('button', { name: 'Model square visibility' })
-  )
-  await user.click(screen.getByRole('option', { name: 'Partly shown' }))
-  await waitFor(() =>
-    expect(get).toHaveBeenCalledWith('/api/models/search', {
-      params: expect.objectContaining({
-        status: 'enabled',
-        square_state: 'partial',
-        p: 1,
-      }),
-    })
-  )
-  expect(router.state.location.search).toMatchObject({
-    status: ['enabled'],
-    square_state: ['partial'],
-  })
-  await user.keyboard('{Escape}')
-  await act(async () => {
-    router.history.back()
-  })
-  await waitFor(() =>
-    expect(router.state.location.search).not.toHaveProperty('square_state')
-  )
-  await act(async () => {
-    router.history.forward()
-  })
-  await waitFor(() =>
-    expect(router.state.location.search).toMatchObject({
-      square_state: ['partial'],
-    })
-  )
-  await user.click(
-    screen.getByRole('button', { name: /Model square visibility/ })
-  )
-  await user.click(screen.getByRole('option', { name: 'Clear filters' }))
-  await waitFor(() =>
-    expect(router.state.location.search).not.toHaveProperty('square_state')
-  )
-  expect(router.state.location.search).toMatchObject({ status: ['enabled'] })
-})
-
 it('keeps all columns while collapsing tags and connection counts', async () => {
   await renderList([
     {
       ...channel,
       tags: 'Tools,Files,Vision',
       bound_channels: [{ name: 'Main', type: 1 }],
-      enable_groups: ['default', 'premium'],
     },
   ])
-  expect(screen.getByText('Channels 1 · Groups 2')).toBeVisible()
+  expect(screen.getByText('Channels 1')).toBeVisible()
   expect(
     screen.getByRole('columnheader', { name: 'Sync policy' })
   ).toBeVisible()
@@ -805,17 +583,17 @@ it('keeps all columns while collapsing tags and connection counts', async () => 
   expect(screen.getByText('Vision')).toBeVisible()
 })
 
-it('keeps an active visibility filter when its server result is empty', async () => {
+it('keeps an active status filter when its server result is empty', async () => {
   const { get } = await renderList([], {
-    initialUrl: '/models/metadata?square_state=%5B%22unavailable%22%5D',
+    initialUrl: '/models/metadata?status=%5B%22disabled%22%5D',
   })
   expect(screen.getByText('No Models Found')).toBeVisible()
   expect(screen.getByText('Try adjusting your search')).toBeVisible()
   expect(
-    screen.getByRole('button', { name: /Model square visibility.*Unavailable/ })
+    screen.getByRole('button', { name: /Status.*Disabled/ })
   ).toBeVisible()
   expect(get).toHaveBeenCalledWith('/api/models/search', {
-    params: expect.objectContaining({ square_state: 'unavailable', p: 1 }),
+    params: expect.objectContaining({ status: 'disabled', p: 1 }),
   })
 })
 

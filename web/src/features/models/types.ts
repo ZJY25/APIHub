@@ -33,10 +33,7 @@ export interface BoundChannel {
 /**
  * Model entity from API
  */
-export type ModelSquareState = 'visible' | 'unavailable' | 'hidden' | 'partial'
-
 export interface Model {
-  square_state?: ModelSquareState
   has_metadata?: boolean
   configured_channel_count?: number
   id: number
@@ -54,7 +51,6 @@ export interface Model {
   name_rule: number
   // Runtime fields
   bound_channels?: BoundChannel[]
-  enable_groups?: string[]
   quota_types?: number[]
   matched_models?: string[]
   matched_count?: number
@@ -94,7 +90,6 @@ export interface PrefillGroup {
  * Get models list parameters
  */
 export interface GetModelsParams {
-  square_state?: ModelSquareState
   include_channel_models?: boolean
   p?: number
   page_size?: number
@@ -107,7 +102,6 @@ export interface GetModelsParams {
  * Search models parameters
  */
 export interface SearchModelsParams {
-  square_state?: ModelSquareState
   include_channel_models?: boolean
   keyword?: string
   vendor?: string // vendor ID to filter by

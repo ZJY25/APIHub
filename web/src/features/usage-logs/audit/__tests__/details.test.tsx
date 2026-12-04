@@ -28,12 +28,16 @@ import userEvent from '@testing-library/user-event'
 import { createInstance } from 'i18next'
 import type { ReactElement } from 'react'
 import { I18nextProvider } from 'react-i18next'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import zh from '@/i18n/locales/zh.json'
 import type { PermissionResourceDef } from '@/lib/admin-permissions'
 import { api } from '@/lib/api'
 import dayjs from '@/lib/dayjs'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import type { AuditLog } from '../api'
 import { AuditLogDetailsDialog } from '../components/audit-log-details-dialog'
@@ -72,6 +76,15 @@ const entry: AuditLog = {
   },
 }
 
+beforeEach(() => {
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
+  })
+})
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -140,8 +153,8 @@ it.each([
 it.each([
   [[], 'No changes'],
   [
-    ['remain_quota', 'auto_groups', 'cross_group_retry'],
-    'Remaining quota, Auto Group Chain, Cross-group retry',
+    ['remain_quota', 'model_limits'],
+    'Remaining quota, Model Limits',
   ],
   [['allow_user_quota_query'], 'Allow querying user quota'],
 ])(
@@ -450,13 +463,13 @@ it('translates changed field names and shows unknown nested metadata as readable
         params: {
           id: 42,
           name: 'batch',
-          changed_fields: ['models', 'group'],
+          changed_fields: ['models', 'type'],
           custom: { attempts: 0, permitted: false },
         },
       },
     },
   })
-  expect(within(dialog).getByText('Models, Group')).toBeVisible()
+  expect(within(dialog).getByText('Models, Type')).toBeVisible()
   expect(within(dialog).getByText('custom')).toBeVisible()
   expect(
     within(dialog).queryByRole('button', { name: 'custom' })

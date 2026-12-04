@@ -49,6 +49,57 @@ export function buildQuotaAuditOperation(
   success: boolean,
   t: Translate
 ) {
+  if (action === 'user.usage_reset_all') {
+    const count =
+      typeof params.count === 'number'
+        ? String(params.count)
+        : t('Not recorded')
+    const headline = t('Reset usage for all users')
+    return {
+      headline,
+      summary: headline,
+      identifier: '',
+      description: t('Users reset: {{count}}', { count }),
+      fields: [{ label: t('Users reset'), value: count }],
+    }
+  }
+  if (action === 'user.usage_reset') {
+    const name =
+      typeof params.target_username === 'string'
+        ? params.target_username.trim()
+        : ''
+    let id = ''
+    if (
+      typeof params.target_user_id === 'number' &&
+      Number.isFinite(params.target_user_id)
+    ) {
+      id = String(params.target_user_id)
+    } else if (typeof params.target_user_id === 'string') {
+      id = params.target_user_id.trim()
+    }
+    const headline = name
+      ? t('Reset usage for user “{{name}}”', { name })
+      : t('Reset user usage')
+    const identifier = id ? t('(ID: {{id}})', { id }) : ''
+    const summary = id
+      ? t('{{operation}} (ID: {{id}})', { operation: headline, id })
+      : headline
+    const before = quotaText(params.used_before ?? params.from, t)
+    const after = quotaText(params.to, t)
+    const description = success
+      ? `${t('Usage before reset: {{quota}}', { quota: before })} · ${before} → ${after}`
+      : t('Usage reset failed')
+    const fields: { label: string; value: string; copyable?: boolean }[] = [
+      { label: t('Target username'), value: name || t('Not recorded') },
+      { label: t('User ID'), value: id || t('Not recorded'), copyable: !!id },
+      { label: t('Usage before reset'), value: before },
+    ]
+    if (success) {
+      fields.push({ label: t('Usage after reset'), value: after })
+    }
+    return { headline, summary, identifier, description, fields }
+  }
+
   const unknownMode = action === 'generic' && params.action === 'add_quota'
   const operation = unknownMode
     ? { label: 'Adjust user quota', named: 'Adjust quota for user “{{name}}”' }

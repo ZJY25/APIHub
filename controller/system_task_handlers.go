@@ -21,6 +21,85 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(modelUpdateHandler{})
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
+	service.RegisterSystemTaskHandler(quotaLowScanHandler{})
+	service.RegisterSystemTaskHandler(channelBalanceAlertHandler{})
+	service.RegisterSystemTaskHandler(usageResetHandler{})
+}
+
+// alertScanInterval returns the shared balance alert scan interval, falling
+// back to one day when the option is unusable.
+func alertScanInterval() time.Duration {
+	hours := common.BalanceAlertScanIntervalHours
+	if hours < 1 {
+		hours = 24
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+// quotaLowScanHandler runs the daily wallet balance scan for users whose
+// balance sits below their reminder threshold.
+type quotaLowScanHandler struct{}
+
+func (quotaLowScanHandler) Type() string { return model.SystemTaskTypeQuotaLowScan }
+
+func (quotaLowScanHandler) Enabled() bool { return common.QuotaRemindScanEnabled }
+
+func (quotaLowScanHandler) Interval() time.Duration { return alertScanInterval() }
+
+func (quotaLowScanHandler) NewPayload() any { return nil }
+
+func (quotaLowScanHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	summary, err := service.RunQuotaLowBalanceScan(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+// channelBalanceAlertHandler refreshes stale channel balances and notifies
+// channel watchers about the ones below the CNY alert threshold.
+type channelBalanceAlertHandler struct{}
+
+func (channelBalanceAlertHandler) Type() string { return model.SystemTaskTypeChannelBalanceAlert }
+
+func (channelBalanceAlertHandler) Enabled() bool { return common.ChannelBalanceAlertEnabled }
+
+func (channelBalanceAlertHandler) Interval() time.Duration { return alertScanInterval() }
+
+func (channelBalanceAlertHandler) NewPayload() any { return nil }
+
+func (channelBalanceAlertHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	summary, err := runChannelBalanceAlertScan(ctx, service.NewSystemTaskProgressReporter(task, runnerID))
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
+}
+
+// usageResetHandler clears accumulated usage counters on a global schedule.
+// Consumption logs are preserved, so users still see their history.
+type usageResetHandler struct{}
+
+func (usageResetHandler) Type() string { return model.SystemTaskTypeUsageReset }
+
+func (usageResetHandler) Enabled() bool { return common.UsageResetEnabled }
+
+func (usageResetHandler) Interval() time.Duration {
+	return time.Duration(common.UsageResetIntervalHours) * time.Hour
+}
+
+func (usageResetHandler) NewPayload() any { return nil }
+
+func (usageResetHandler) Run(ctx context.Context, task *model.SystemTask, runnerID string) {
+	userCount, err := model.ResetAllUserUsage()
+	summary := map[string]any{"users_reset": userCount}
+	if err != nil {
+		finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusFailed, summary, err)
+		return
+	}
+	finishSystemTaskHandler(task, runnerID, model.SystemTaskStatusSucceeded, summary, nil)
 }
 
 // channelTestHandler runs the scheduled "test all channels" job. Enablement and

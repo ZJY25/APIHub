@@ -44,14 +44,18 @@ export interface SystemConfig {
   footerHtml?: string
   demoSiteEnabled?: boolean
   displayTokenStatEnabled?: boolean
+  /** CNY threshold below which a channel balance is considered low */
+  channelBalanceAlertThreshold?: number
   currency: CurrencyConfig
 }
 
+export const DEFAULT_CHANNEL_BALANCE_ALERT_THRESHOLD = 10
+
 export const DEFAULT_CURRENCY_CONFIG: CurrencyConfig = {
   displayInCurrency: true,
-  quotaDisplayType: 'USD',
+  quotaDisplayType: 'CNY',
   quotaPerUnit: 500000,
-  usdExchangeRate: 1,
+  usdExchangeRate: 7.3,
   customCurrencySymbol: '¤',
   customCurrencyExchangeRate: 1,
 }

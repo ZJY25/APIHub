@@ -17,8 +17,8 @@ import (
 // OrgPolicyGate invalidates API keys whose compiled organization snapshot no
 // longer matches the live policy. The fast path performs no database query: it
 // compares the packed version carried by the key with the in-memory snapshot.
-// A mismatch reloads the organization state once, rejects a disabled unit or a
-// removed project member, and writes the refreshed snapshot back to the key.
+// A mismatch reloads the organization state once, rejects a disabled unit, and
+// writes the refreshed snapshot back to the key.
 func OrgPolicyGate() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tokenID := c.GetInt("token_id")
@@ -27,11 +27,10 @@ func OrgPolicyGate() gin.HandlerFunc {
 			return
 		}
 		userID := c.GetInt("id")
-		projectID := c.GetInt("token_project_id")
 		whitelist := authz.UnmarshalModelWhitelist(c.GetString("token_model_whitelist"))
 
-		if authz.LiveOrgVersion(userID, projectID) != c.GetInt64("token_org_version") {
-			policy, err := authz.CompileOrgPolicy(userID, projectID, whitelist)
+		if authz.LiveOrgVersion(userID) != c.GetInt64("token_org_version") {
+			policy, err := authz.CompileOrgPolicy(userID, whitelist)
 			if err != nil {
 				writeOrgPolicyError(c, err)
 				return
@@ -62,10 +61,6 @@ func writeOrgPolicyError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, authz.ErrOrgUnitDisabled):
 		abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgOrgUnitDisabled), types.ErrorCodeAccessDenied)
-	case errors.Is(err, authz.ErrProjectMemberRequired):
-		abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgOrgProjectMembershipRequired), types.ErrorCodeAccessDenied)
-	case errors.Is(err, model.ErrProjectDisabled):
-		abortWithOpenAiMessage(c, http.StatusForbidden, i18n.T(c, i18n.MsgOrgProjectClosed), types.ErrorCodeAccessDenied)
 	default:
 		common.SysLog(common.LogText("failed to reload org policy: %s", err.Error()))
 		abortWithOpenAiMessage(c, http.StatusInternalServerError,

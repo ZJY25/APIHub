@@ -23,6 +23,10 @@ import { useState } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { api } from '@/lib/api'
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  useSystemConfigStore,
+} from '@/stores/system-config-store'
 
 import { SettingsPageProvider } from '../../components/settings-page-context'
 import { EmailSettingsSection } from '../email-settings-section'
@@ -50,6 +54,10 @@ function Fixture() {
             SMTPForceAuthLogin: false,
             QuotaRemindEnabled: true,
             QuotaRemindThreshold: '1000',
+            QuotaRemindScanEnabled: false,
+            ChannelBalanceAlertEnabled: false,
+            ChannelBalanceAlertThreshold: '10',
+            BalanceAlertScanIntervalHours: '24',
           }}
         />
       </SettingsPageProvider>
@@ -70,6 +78,13 @@ function renderSettings() {
 
 beforeEach(() => {
   vi.spyOn(api, 'put').mockResolvedValue({ data: { success: true } })
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
+  })
 })
 
 afterEach(() => vi.restoreAllMocks())

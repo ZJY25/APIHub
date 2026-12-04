@@ -26,6 +26,7 @@ import {
   type CurrencyDisplayType,
   type SystemConfig,
   DEFAULT_CURRENCY_CONFIG,
+  DEFAULT_CHANNEL_BALANCE_ALERT_THRESHOLD,
 } from '@/stores/system-config-store'
 
 /**
@@ -99,6 +100,10 @@ export function mapStatusDataToConfig(
     displayTokenStatEnabled: data.display_token_stat_enabled as
       | boolean
       | undefined,
+    channelBalanceAlertThreshold: toNumber(
+      data.channel_balance_alert_threshold,
+      DEFAULT_CHANNEL_BALANCE_ALERT_THRESHOLD
+    ),
     currency,
   }
 }

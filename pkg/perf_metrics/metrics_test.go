@@ -112,7 +112,7 @@ func TestHourlySuccessSeriesWeightsSmallerBuckets(t *testing.T) {
 }
 
 func TestRecentHistoryRejectsOversizedModelLists(t *testing.T) {
-	_, err := QuerySummaryAll(24, nil, make([]string, 51)...)
+	_, err := QuerySummaryAll(24, make([]string, 51)...)
 	require.EqualError(t, err, "Invalid parameters")
 }
 
@@ -124,7 +124,6 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 	now := time.Now().Unix()
 	RecordTaskResult(&model.Task{
 		Status:     model.TaskStatusSuccess,
-		Group:      "a",
 		SubmitTime: now - 120,
 		StartTime:  now - 100,
 		FinishTime: now,
@@ -132,7 +131,6 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 	}, &relaycommon.TaskInfo{TotalTokens: 5000})
 	RecordTaskResult(&model.Task{
 		Status:     model.TaskStatusFailure,
-		Group:      "a",
 		SubmitTime: now - 60,
 		FinishTime: now,
 		Properties: model.Properties{OriginModelName: "video-model"},
@@ -140,7 +138,7 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 	RecordTaskResult(&model.Task{Status: model.TaskStatusSuccess, FinishTime: now}, nil)
 
 	assert.Equal(t, map[bucketKey]counters{
-		{model: "video-model", group: "a"}: {
+		{model: "video-model"}: {
 			requestCount:   2,
 			successCount:   1,
 			totalLatencyMs: 180000,
@@ -154,7 +152,7 @@ func TestRecordTaskResultSamplesTerminalTasks(t *testing.T) {
 func TestRecordImmediateTaskResultSamplesSuccessOnly(t *testing.T) {
 	hotBuckets.Clear()
 	t.Cleanup(func() { hotBuckets.Clear() })
-	info := &relaycommon.RelayInfo{OriginModelName: "image-model", UsingGroup: "a", StartTime: time.Now().Add(-2 * time.Second)}
+	info := &relaycommon.RelayInfo{OriginModelName: "image-model", StartTime: time.Now().Add(-2 * time.Second)}
 	RecordImmediateTaskResult(info, &relaycommon.TaskInfo{Status: model.TaskStatusSuccess, TotalTokens: 4096})
 	RecordImmediateTaskResult(info, relaycommon.FailTaskInfo("boom"))
 	RecordImmediateTaskResult(info, &relaycommon.TaskInfo{Status: model.TaskStatusInProgress})
@@ -162,7 +160,7 @@ func TestRecordImmediateTaskResultSamplesSuccessOnly(t *testing.T) {
 
 	merged := mergedHotBuckets()
 	require.Len(t, merged, 1)
-	got := merged[bucketKey{model: "image-model", group: "a"}]
+	got := merged[bucketKey{model: "image-model"}]
 	assert.GreaterOrEqual(t, got.totalLatencyMs, int64(2000))
 	assert.Equal(t, counters{
 		requestCount:   1,
@@ -228,39 +226,37 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			hour := now.Unix() - now.Unix()%3600 - 3600
 			// Historical counters remain usable without reclassification or migration.
 			for _, row := range []model.PerfMetric{
-				{ModelName: "test-model", Group: "a", BucketTs: hour, RequestCount: 100, SuccessCount: 100, TotalLatencyMs: 100000, TtftCount: 100, TtftSumMs: 10000, OutputTokens: 200, GenerationMs: 40000},
-				{ModelName: "test-model", Group: "inactive", BucketTs: hour, RequestCount: 100},
-				{ModelName: "test-model", Group: "a", BucketTs: start - 3600, RequestCount: 100},
+				{ModelName: "test-model", BucketTs: hour, RequestCount: 100, SuccessCount: 100, TotalLatencyMs: 100000, TtftCount: 100, TtftSumMs: 10000, OutputTokens: 200, GenerationMs: 40000},
+				{ModelName: "test-model", BucketTs: hour, RequestCount: 100},
+				{ModelName: "test-model", BucketTs: start - 3600, RequestCount: 100},
 			} {
 				require.NoError(t, model.UpsertPerfMetric(&row))
 			}
-			groups := []string{"a", "b"}
 
-			RecordRelayResult(context.Background(), &relaycommon.RelayInfo{OriginModelName: "test-model", UsingGroup: "b", StartTime: now}, types.InitOpenAIError("unknown", 400))
-			businessRejected, err := QuerySummaryAll(24, groups)
+			RecordRelayResult(context.Background(), &relaycommon.RelayInfo{OriginModelName: "test-model", StartTime: now}, types.InitOpenAIError("unknown", 400))
+			businessRejected, err := QuerySummaryAll(24)
 			require.NoError(t, err)
 			require.NotNil(t, businessRejected.Summary)
-			assert.Equal(t, 100.0, businessRejected.Summary.SuccessRate)
+			assert.Equal(t, 50.0, businessRejected.Summary.SuccessRate)
 
 			failure := &atomicBucket{}
 			failure.add(Sample{LatencyMs: 2000})
-			hotBuckets.Store(bucketKey{model: "test-model", group: "b", bucketTs: hour}, failure)
-			before, err := Query(QueryParams{Model: "test-model", Hours: 24, AllowedGroups: groups})
+			hotBuckets.Store(bucketKey{model: "test-model", bucketTs: hour}, failure)
+			before, err := Query(QueryParams{Model: "test-model", Hours: 24})
 			require.NoError(t, err)
 			require.NotNil(t, before.Summary)
-			assert.Equal(t, Summary{SuccessRate: 99.01, AvgLatencyMs: 1009, AvgTps: 5}, *before.Summary)
+			assert.Equal(t, Summary{SuccessRate: 49.75, AvgLatencyMs: 507, AvgTps: 5}, *before.Summary)
 			assert.Equal(t, start, before.WindowStart)
 			require.Len(t, before.Series, 1)
 			assert.Equal(t, hour, before.Series[0].Ts)
-			assert.InDelta(t, 99.01, before.Series[0].SuccessRate, 0.01)
-			require.Len(t, before.Groups, 2)
+			assert.InDelta(t, 49.75, before.Series[0].SuccessRate, 0.01)
 
-			summary, err := QuerySummaryAll(24, groups)
+			summary, err := QuerySummaryAll(24)
 			require.NoError(t, err)
 			assert.Equal(t, before.Summary, summary.Summary)
 			require.Len(t, summary.Models, 1)
-			assert.Equal(t, 99.01, summary.Models[0].SuccessRate)
-			assert.Equal(t, 99.01, summary.Models[0].RecentSuccessSeries[0].SuccessRate)
+			assert.Equal(t, 49.75, summary.Models[0].SuccessRate)
+			assert.Equal(t, 49.75, summary.Models[0].RecentSuccessSeries[0].SuccessRate)
 			encoded, err := common.Marshal(summary)
 			require.NoError(t, err)
 			assert.NotContains(t, string(encoded), "request_count")
@@ -268,85 +264,80 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 
 			flushCompletedBuckets()
 			flushCompletedBuckets()
-			after, err := Query(QueryParams{Model: "test-model", Hours: 24, AllowedGroups: groups})
+			after, err := Query(QueryParams{Model: "test-model", Hours: 24})
 			require.NoError(t, err)
 			assert.Equal(t, before.Summary, after.Summary)
 			assert.Equal(t, before.Series, after.Series)
 
-			RecordRelayResult(context.Background(), &relaycommon.RelayInfo{OriginModelName: "test-model", UsingGroup: "a", StartTime: now}, types.InitOpenAIError("context_length_exceeded", 400))
-			after, err = Query(QueryParams{Model: "test-model", Hours: 24, AllowedGroups: groups})
+			RecordRelayResult(context.Background(), &relaycommon.RelayInfo{OriginModelName: "test-model", StartTime: now}, types.InitOpenAIError("context_length_exceeded", 400))
+			after, err = Query(QueryParams{Model: "test-model", Hours: 24})
 			require.NoError(t, err)
 			assert.Equal(t, before.Summary, after.Summary)
-			onlyA, err := Query(QueryParams{Model: "test-model", Group: "a", Hours: 24, AllowedGroups: groups})
-			require.NoError(t, err)
-			assert.Equal(t, 100.0, onlyA.Summary.SuccessRate)
-			empty, err := Query(QueryParams{Model: "missing", Hours: 24, AllowedGroups: groups})
+			empty, err := Query(QueryParams{Model: "missing", Hours: 24})
 			require.NoError(t, err)
 			assert.Nil(t, empty.Summary)
 			assert.Empty(t, empty.Series)
 
-			require.NoError(t, model.UpsertPerfMetric(&model.PerfMetric{ModelName: "second-model", Group: "a", BucketTs: hour, RequestCount: 1}))
-			combined, err := QuerySummaryAll(24, groups)
+			require.NoError(t, model.UpsertPerfMetric(&model.PerfMetric{ModelName: "second-model", BucketTs: hour, RequestCount: 1}))
+			combined, err := QuerySummaryAll(24)
 			require.NoError(t, err)
-			assert.Equal(t, 98.04, combined.Summary.SuccessRate)
-			assert.Equal(t, 99.01, combined.Models[0].SuccessRate)
+			assert.Equal(t, 49.5, combined.Summary.SuccessRate)
+			assert.Equal(t, 49.75, combined.Models[0].SuccessRate)
 
 			t.Run("recent models are summarized over their status sample hours", func(t *testing.T) {
 				for i := range 26 {
 					require.NoError(t, model.UpsertPerfMetric(&model.PerfMetric{
-						ModelName: "history-model", Group: "a", BucketTs: hour - int64(i+1)*6*3600,
+						ModelName: "history-model", BucketTs: hour - int64(i+1)*6*3600,
 						RequestCount: 1, SuccessCount: 1,
 					}))
 				}
 				for _, row := range []model.PerfMetric{
-					{ModelName: "history-model", Group: "a", BucketTs: hour + 60, RequestCount: 100, SuccessCount: 100},
-					{ModelName: "history-model", Group: "inactive", BucketTs: hour + 120, RequestCount: 100},
-					{ModelName: "history-model", Group: "a", BucketTs: hour + 2*3600, RequestCount: 1},
-					{ModelName: "history-idle", Group: "a", BucketTs: hour - 3*24*3600, RequestCount: 1},
-					{ModelName: "history-hidden", Group: "inactive", BucketTs: hour - 3*24*3600, RequestCount: 1},
+					{ModelName: "history-model", BucketTs: hour + 60, RequestCount: 100, SuccessCount: 100},
+					{ModelName: "history-model", BucketTs: hour + 120, RequestCount: 100},
+					{ModelName: "history-model", BucketTs: hour + 2*3600, RequestCount: 1},
+					{ModelName: "history-idle", BucketTs: hour - 3*24*3600, RequestCount: 1},
+					{ModelName: "history-hidden", BucketTs: hour - 3*24*3600, RequestCount: 1},
 				} {
 					require.NoError(t, model.UpsertPerfMetric(&row))
 				}
-				require.NoError(t, db.Create(&model.PerfMetric{ModelName: "history-model", Group: "a", BucketTs: hour - 3600}).Error)
+				require.NoError(t, db.Create(&model.PerfMetric{ModelName: "history-model", BucketTs: hour - 3600}).Error)
 				hotFailure := &atomicBucket{}
 				hotFailure.add(Sample{})
-				hotBuckets.Store(bucketKey{model: "history-model", group: "b", bucketTs: hour + 120}, hotFailure)
+				hotBuckets.Store(bucketKey{model: "history-model", bucketTs: hour + 120}, hotFailure)
 				hotSuccess := &atomicBucket{}
 				hotSuccess.add(Sample{Success: true})
-				hotBuckets.Store(bucketKey{model: "history-hot", group: "a", bucketTs: hour}, hotSuccess)
+				hotBuckets.Store(bucketKey{model: "history-hot", bucketTs: hour}, hotSuccess)
 				hiddenFailure := &atomicBucket{}
 				hiddenFailure.add(Sample{})
-				hotBuckets.Store(bucketKey{model: "history-hidden", group: "inactive", bucketTs: hour}, hiddenFailure)
+				hotBuckets.Store(bucketKey{model: "history-hidden", bucketTs: hour}, hiddenFailure)
 
-				window, err := QuerySummaryAll(24, groups)
+				window, err := QuerySummaryAll(24)
 				require.NoError(t, err)
-				history, err := QuerySummaryAll(24, groups, "history-model", "history-idle", "history-hidden", "history-hot", "missing")
+				history, err := QuerySummaryAll(24, "history-model", "history-idle", "history-hidden", "history-hot", "missing")
 				require.NoError(t, err)
 				assert.Equal(t, window.WindowStart, history.WindowStart)
 				summaries := lo.KeyBy(history.Models, func(m ModelSummary) string { return m.ModelName })
-				assert.Equal(t, int64(124), summaries["history-model"].RequestCount)
-				assert.Equal(t, 99.19, summaries["history-model"].SuccessRate)
+				assert.Equal(t, int64(224), summaries["history-model"].RequestCount)
+				assert.Equal(t, 54.91, summaries["history-model"].SuccessRate)
 				assert.Equal(t, int64(1), summaries["history-idle"].RequestCount)
 				assert.Equal(t, 0.0, summaries["history-idle"].SuccessRate)
-				assert.NotContains(t, summaries, "history-hidden")
+				assert.Equal(t, int64(2), summaries["history-hidden"].RequestCount)
+				assert.Equal(t, 0.0, summaries["history-hidden"].SuccessRate)
 				points := history.RecentSuccessSeries["history-model"]
 				require.Len(t, points, 24)
 				expected := make([]SuccessRatePoint, 0, 24)
 				for i := 23; i > 0; i-- {
 					expected = append(expected, SuccessRatePoint{Ts: hour - int64(i)*6*3600, SuccessRate: 100})
 				}
-				expected = append(expected, SuccessRatePoint{Ts: hour, SuccessRate: 99.01})
+				expected = append(expected, SuccessRatePoint{Ts: hour, SuccessRate: 49.75})
 				assert.Equal(t, expected, points)
 				assert.Equal(t, []SuccessRatePoint{{Ts: hour - 3*24*3600, SuccessRate: 0}}, history.RecentSuccessSeries["history-idle"])
 				assert.Equal(t, []SuccessRatePoint{{Ts: hour, SuccessRate: 100}}, history.RecentSuccessSeries["history-hot"])
-				assert.Empty(t, history.RecentSuccessSeries["history-hidden"])
+				assert.Equal(t, []SuccessRatePoint{{Ts: hour - 3*24*3600, SuccessRate: 0}, {Ts: hour, SuccessRate: 0}}, history.RecentSuccessSeries["history-hidden"])
 				assert.Empty(t, history.RecentSuccessSeries["missing"])
 
-				denied, err := QuerySummaryAll(24, []string{}, "history-model", "history-hidden")
-				require.NoError(t, err)
-				assert.Empty(t, denied.RecentSuccessSeries)
 				flushCompletedBuckets()
-				persisted, err := QuerySummaryAll(24, groups, "history-model", "history-hot")
+				persisted, err := QuerySummaryAll(24, "history-model", "history-hot")
 				require.NoError(t, err)
 				assert.Equal(t, points, persisted.RecentSuccessSeries["history-model"])
 				assert.Equal(t, history.RecentSuccessSeries["history-hot"], persisted.RecentSuccessSeries["history-hot"])
@@ -355,20 +346,20 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			t.Run("recent history stops at the 7 day boundary even with fewer than 24 samples", func(t *testing.T) {
 				historyStart, _ := queryWindow(now, 7*24)
 				for _, row := range []model.PerfMetric{
-					{ModelName: "history-boundary", Group: "a", BucketTs: historyStart, RequestCount: 1, SuccessCount: 1},
-					{ModelName: "history-boundary", Group: "a", BucketTs: historyStart - 3600, RequestCount: 1},
-					{ModelName: "history-expired", Group: "a", BucketTs: historyStart - 3600, RequestCount: 1},
+					{ModelName: "history-boundary", BucketTs: historyStart, RequestCount: 1, SuccessCount: 1},
+					{ModelName: "history-boundary", BucketTs: historyStart - 3600, RequestCount: 1},
+					{ModelName: "history-expired", BucketTs: historyStart - 3600, RequestCount: 1},
 				} {
 					require.NoError(t, model.UpsertPerfMetric(&row))
 				}
 				hotExpired := &atomicBucket{}
 				hotExpired.add(Sample{Success: true})
-				hotBuckets.Store(bucketKey{model: "history-hot-expired", group: "a", bucketTs: historyStart - 3600}, hotExpired)
+				hotBuckets.Store(bucketKey{model: "history-hot-expired", bucketTs: historyStart - 3600}, hotExpired)
 				hotBoundary := &atomicBucket{}
 				hotBoundary.add(Sample{Success: true})
-				hotBuckets.Store(bucketKey{model: "history-hot-boundary", group: "a", bucketTs: historyStart}, hotBoundary)
+				hotBuckets.Store(bucketKey{model: "history-hot-boundary", bucketTs: historyStart}, hotBoundary)
 
-				history, err := QuerySummaryAll(24, groups, "history-boundary", "history-expired", "history-hot-expired", "history-hot-boundary")
+				history, err := QuerySummaryAll(24, "history-boundary", "history-expired", "history-hot-expired", "history-hot-boundary")
 				require.NoError(t, err)
 				assert.Equal(t, []SuccessRatePoint{{Ts: historyStart, SuccessRate: 100}}, history.RecentSuccessSeries["history-boundary"])
 				assert.Equal(t, []SuccessRatePoint{{Ts: historyStart, SuccessRate: 100}}, history.RecentSuccessSeries["history-hot-boundary"])

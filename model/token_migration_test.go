@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,7 +56,7 @@ func testTokenKeyMigrationNonPostgreSQL(t *testing.T, db *gorm.DB) {
 	}
 
 	var preserved Token
-	require.NoError(t, tableDB.Where(&Token{Key: "preserved-key"}).First(&preserved).Error)
+	require.NoError(t, tableDB.Where("key_hash = ?", common.GenerateHMAC("preserved-key")).First(&preserved).Error)
 	assert.Equal(t, 1, preserved.UserId)
 	expectedIndex := db.NamingStrategy.IndexName(tableName, "key")
 	assert.True(t, db.Migrator().HasIndex(tableName, expectedIndex))

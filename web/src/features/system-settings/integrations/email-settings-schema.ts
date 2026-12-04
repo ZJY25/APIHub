@@ -42,6 +42,20 @@ export const createEmailSchema = (t: (key: string) => string) =>
         if (!trimmed) return true
         return Number.isFinite(Number(trimmed)) && Number(trimmed) >= 0
       }, t('Must be greater than or equal to 0')),
+      QuotaRemindScanEnabled: z.boolean(),
+      ChannelBalanceAlertEnabled: z.boolean(),
+      // Channel balances are stored in CNY, so the threshold is CNY as well.
+      ChannelBalanceAlertThreshold: z.string().refine((value) => {
+        const trimmed = value.trim()
+        if (!trimmed) return true
+        return Number.isFinite(Number(trimmed)) && Number(trimmed) >= 0
+      }, t('Must be greater than or equal to 0')),
+      BalanceAlertScanIntervalHours: z.string().refine((value) => {
+        const trimmed = value.trim()
+        if (!trimmed) return true
+        const hours = Number(trimmed)
+        return Number.isInteger(hours) && hours >= 1 && hours <= 720
+      }, t('Scan interval must be between 1 and 720 hours')),
     })
     .superRefine((values, context) => {
       if (values.EmailProvider === 'resend') {

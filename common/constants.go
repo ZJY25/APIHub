@@ -136,6 +136,20 @@ var AutomaticEnableChannelEnabled = false
 var QuotaRemindEnabled = true
 var QuotaRemindThreshold = 1000
 
+// Balance alerts. The threshold is CNY; the daily scan interval is shared by
+// the user low-balance reminder and the channel balance alert. Both scans are
+// opt-in so an upgrade never mass-mails existing users.
+var QuotaRemindScanEnabled = false
+var ChannelBalanceAlertEnabled = false
+var ChannelBalanceAlertThreshold = 10.0
+var BalanceAlertScanIntervalHours = 24
+
+// Scheduled usage reset. When enabled, accumulated usage counters (users and
+// shared department/team pools) are cleared on a fixed interval. Consumption
+// logs are never deleted, so users can still review their history.
+var UsageResetEnabled = false
+var UsageResetIntervalHours = 720
+
 // PreConsumedQuota is retained for old option clients; token reservations now
 // use quota_setting.pre_consume_multiplier and the estimated input cost.
 var PreConsumedQuota = 500

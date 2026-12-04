@@ -47,12 +47,9 @@ func TestModelPriceHelperTieredUsesPreloadedRequestInput(t *testing.T) {
 	req.ContentLength = 0
 	req.Header.Set("Content-Type", "application/json")
 	ctx.Request = req
-	ctx.Set("group", "default")
 
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "tiered-test-model",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 		RequestHeaders:  map[string]string{"Content-Type": "application/json"},
 		BillingRequestInput: &billingexpr.RequestInput{
 			Headers: map[string]string{"Content-Type": "application/json"},
@@ -79,9 +76,8 @@ func TestFixedPricePreConsumeAndRealtimeRejection(t *testing.T) {
 	}))
 	t.Cleanup(func() { require.NoError(t, config.GlobalConfig.LoadFromDB(saved)) })
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-		"billing_setting.billing_mode":    `{"fixed-test":"tiered_expr"}`,
-		"billing_setting.billing_expr":    `{"fixed-test":"len <= 32000 ? tier(\"short\", fixed(0.01)) : tier(\"long\", p * 2)"}`,
-		"group_ratio_setting.group_ratio": `{"default":1}`,
+		"billing_setting.billing_mode": `{"fixed-test":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"fixed-test":"len <= 32000 ? tier(\"short\", fixed(0.01)) : tier(\"long\", p * 2)"}`,
 	}))
 	for _, tc := range []struct {
 		name      string
@@ -95,7 +91,7 @@ func TestFixedPricePreConsumeAndRealtimeRejection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-			info := &relaycommon.RelayInfo{OriginModelName: "fixed-test", UserGroup: "default", UsingGroup: "default", RelayFormat: tc.format, BillingRequestInput: &billingexpr.RequestInput{}}
+			info := &relaycommon.RelayInfo{OriginModelName: "fixed-test", RelayFormat: tc.format, BillingRequestInput: &billingexpr.RequestInput{}}
 			price, err := ModelPriceHelper(ctx, info, tc.prompt, &types.TokenCountMeta{})
 			if tc.wantError {
 				require.ErrorContains(t, err, "Realtime")
@@ -125,25 +121,23 @@ func TestModelPriceHelperTieredInputPreConsumeMultiplier(t *testing.T) {
 	})
 
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-		"billing_setting.billing_mode":    `{"tiered-fallback-model":"tiered_expr"}`,
-		"billing_setting.billing_expr":    `{"tiered-fallback-model":"len <= 1200 ? tier(\"base\", p * 3 + c * 15) : tier(\"long\", p * 30 + c * 150)"}`,
-		"group_ratio_setting.group_ratio": `{"default":1}`,
+		"billing_setting.billing_mode": `{"tiered-fallback-model":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"tiered-fallback-model":"len <= 1200 ? tier(\"base\", p * 3 + c * 15) : tier(\"long\", p * 30 + c * 150)"}`,
 	}))
 
 	cases := []struct {
 		name       string
-		group      string
 		prompt     int
 		maxTokens  int
 		multiplier float64
 		expected   int
 	}{
-		{"default uses only input", "default", 1000, 0, 1, 1500},
-		{"explicit output limit does not increase reservation", "default", 1000, 100, 1, 1500},
-		{"fraction below one", "default", 1000, 0, 0.5, 750},
-		{"fraction above one preserves context tier", "default", 1000, 0, 2.5, 3750},
-		{"small input has no token floor", "default", 100, 0, 1, 150},
-		{"zero input", "default", 0, 100, 1, 0},
+		{"default uses only input", 1000, 0, 1, 1500},
+		{"explicit output limit does not increase reservation", 1000, 100, 1, 1500},
+		{"fraction below one", 1000, 0, 0.5, 750},
+		{"fraction above one preserves context tier", 1000, 0, 2.5, 3750},
+		{"small input has no token floor", 100, 0, 1, 150},
+		{"zero input", 0, 100, 1, 0},
 	}
 
 	for _, tc := range cases {
@@ -153,12 +147,9 @@ func TestModelPriceHelperTieredInputPreConsumeMultiplier(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 			req.Header.Set("Content-Type", "application/json")
 			ctx.Request = req
-			ctx.Set("group", tc.group)
 
 			info := &relaycommon.RelayInfo{
 				OriginModelName: "tiered-fallback-model",
-				UserGroup:       tc.group,
-				UsingGroup:      tc.group,
 				RequestHeaders:  map[string]string{"Content-Type": "application/json"},
 				BillingRequestInput: &billingexpr.RequestInput{
 					Headers: map[string]string{"Content-Type": "application/json"},
@@ -174,12 +165,67 @@ func TestModelPriceHelperTieredInputPreConsumeMultiplier(t *testing.T) {
 			actual, err := billingexpr.ComputeTieredQuotaWithRequest(info.TieredBillingSnapshot, billingexpr.TokenParams{P: 1000, C: 100, Len: 1000}, *info.BillingRequestInput)
 			require.NoError(t, err)
 			wantActual := 2250
-			if tc.group == "free" {
-				wantActual = 0
-			}
 			assert.Equal(t, wantActual, actual.ActualQuotaAfterGroup, "reservation multiplier must not change settlement")
 		})
 	}
+}
+
+func TestModelPriceHelperUpstreamPassthroughUsesOnlySyncedExpression(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	require.NoError(t, i18n.Init())
+
+	saved := map[string]string{}
+	require.NoError(t, config.GlobalConfig.SaveToDB(func(key, value string) error {
+		saved[key] = value
+		return nil
+	}))
+	t.Cleanup(func() {
+		require.NoError(t, config.GlobalConfig.LoadFromDB(saved))
+	})
+
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.upstream_passthrough": "true",
+		"billing_setting.billing_mode":         `{"synced-model":"tiered_expr"}`,
+		"billing_setting.billing_expr":         `{"synced-model":"tier(\"base\", p * 3 + c * 15)"}`,
+	}))
+
+	t.Run("rejects a model without a synced expression", func(t *testing.T) {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		info := &relaycommon.RelayInfo{OriginModelName: "missing-synced-model"}
+		_, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
+		require.ErrorContains(t, err, "synced upstream price")
+		require.False(t, info.UpstreamPassthrough)
+	})
+
+	t.Run("rejects a built-in expression that was never synced", func(t *testing.T) {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		info := &relaycommon.RelayInfo{OriginModelName: "gpt-6-astra"}
+		_, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
+		require.ErrorContains(t, err, "synced upstream price")
+	})
+
+	t.Run("ignores the local pre-consume multiplier", func(t *testing.T) {
+		previousMultiplier := operation_setting.GetQuotaSetting().PreConsumeMultiplier
+		operation_setting.GetQuotaSetting().PreConsumeMultiplier = 3
+		t.Cleanup(func() {
+			operation_setting.GetQuotaSetting().PreConsumeMultiplier = previousMultiplier
+		})
+
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+		info := &relaycommon.RelayInfo{
+			OriginModelName:     "synced-model",
+			BillingRequestInput: &billingexpr.RequestInput{},
+		}
+		price, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
+		require.NoError(t, err)
+		require.True(t, info.UpstreamPassthrough)
+		require.NotNil(t, info.TieredBillingSnapshot)
+		assert.Equal(t, float64(1), info.TieredBillingSnapshot.PreConsumeMultiplier)
+		require.Equal(t, 1500, price.QuotaToPreConsume)
+	})
 }
 
 func TestModelPriceHelperTieredRejectsPreConsumeOverflow(t *testing.T) {
@@ -195,19 +241,15 @@ func TestModelPriceHelperTieredRejectsPreConsumeOverflow(t *testing.T) {
 	})
 
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-		"billing_setting.billing_mode":    `{"tiered-overflow-model":"tiered_expr"}`,
-		"billing_setting.billing_expr":    `{"tiered-overflow-model":"tier(\"overflow\", p * 100000000000000000)"}`,
-		"group_ratio_setting.group_ratio": `{"default":1}`,
+		"billing_setting.billing_mode": `{"tiered-overflow-model":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"tiered-overflow-model":"tier(\"overflow\", p * 100000000000000000)"}`,
 	}))
 
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "tiered-overflow-model",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 		BillingRequestInput: &billingexpr.RequestInput{
 			Body: []byte(`{}`),
 		},
@@ -266,11 +308,8 @@ func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-			ctx.Set("group", "default")
 			info := &relaycommon.RelayInfo{
 				OriginModelName: tt.model,
-				UserGroup:       "default",
-				UsingGroup:      "default",
 			}
 			meta := &types.TokenCountMeta{
 				ImagePriceRatio: 3,
@@ -289,11 +328,8 @@ func TestModelPriceHelperRequestBillingRatiosOnlyApplyToFixedPrice(t *testing.T)
 
 	newInfo := func(model string) (*gin.Context, *relaycommon.RelayInfo) {
 		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-		ctx.Set("group", "default")
 		return ctx, &relaycommon.RelayInfo{
 			OriginModelName: model,
-			UserGroup:       "default",
-			UsingGroup:      "default",
 		}
 	}
 	meta := &types.TokenCountMeta{BillingRatios: map[string]float64{"n": 3}}
@@ -338,12 +374,9 @@ func TestModelPriceHelperUsesSuffixedOriginLikeMain(t *testing.T) {
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Set("group", "default")
 
 	suffixed := &relaycommon.RelayInfo{
 		OriginModelName: "gemini-2.5-flash-thinking-8192",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 	}
 	suffixedPrice, err := ModelPriceHelper(ctx, suffixed, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
@@ -358,8 +391,6 @@ func TestModelPriceHelperUsesSuffixedOriginLikeMain(t *testing.T) {
 
 	adapterOn := &relaycommon.RelayInfo{
 		OriginModelName: "gemini-2.5-flash-thinking-8192",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 	}
 	adapterOnPrice, err := ModelPriceHelper(ctx, adapterOn, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
@@ -369,8 +400,6 @@ func TestModelPriceHelperUsesSuffixedOriginLikeMain(t *testing.T) {
 
 	base := &relaycommon.RelayInfo{
 		OriginModelName: "gemini-2.5-flash",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 	}
 	basePrice, err := ModelPriceHelper(ctx, base, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
@@ -403,11 +432,8 @@ func TestModelPriceHelperHonorsCustomClaudeThinkingAlias(t *testing.T) {
 	t.Cleanup(func() { claudeSettings.ThinkingAdapterEnabled = oldThinking })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "claude-3-7-sonnet-thinking",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 	}
 	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
@@ -428,7 +454,6 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Set("group", "default")
 
 	t.Run("level2 full form", func(t *testing.T) {
 		ratios := ratio_setting.GetModelRatioCopy()
@@ -441,8 +466,6 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 
 		info := &relaycommon.RelayInfo{
 			OriginModelName: "qwen3-max@thinking:on@effort:high@temperature:0.2",
-			UserGroup:       "default",
-			UsingGroup:      "default",
 		}
 		priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.NoError(t, err)
@@ -461,8 +484,6 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 
 		info := &relaycommon.RelayInfo{
 			OriginModelName: "qwen3-max@temperature:0.3@thinking:8192",
-			UserGroup:       "default",
-			UsingGroup:      "default",
 		}
 		priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.NoError(t, err)
@@ -481,8 +502,6 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 
 		info := &relaycommon.RelayInfo{
 			OriginModelName: "qwen3-max@thinking:off",
-			UserGroup:       "default",
-			UsingGroup:      "default",
 		}
 		priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.NoError(t, err)
@@ -499,8 +518,6 @@ func TestModelPriceHelperCanonicalBillingLadder(t *testing.T) {
 
 		info := &relaycommon.RelayInfo{
 			OriginModelName: "qwen3-max@thinking:-1",
-			UserGroup:       "default",
-			UsingGroup:      "default",
 		}
 		priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 		require.NoError(t, err)
@@ -534,11 +551,8 @@ func TestModelPriceHelperMigratesLegacyGeminiWildcardToCanonical(t *testing.T) {
 	t.Cleanup(func() { geminiSettings.ThinkingAdapterEnabled = oldThinking })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "gemini-2.5-flash-thinking-8192",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 	}
 	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
@@ -564,11 +578,8 @@ func TestModelPriceHelperModifierNameFallsBackToBase(t *testing.T) {
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "qwen3.8-max@thinking:on@temperature:0.2",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 	}
 	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
@@ -600,11 +611,8 @@ func TestModelPriceHelperExemptAtNameBillsVerbatim(t *testing.T) {
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "opaque@sha256:deadbeef",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 	}
 	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
@@ -632,11 +640,8 @@ func TestModelPriceHelperPreservesGpt51CodexMaxIdentity(t *testing.T) {
 	t.Cleanup(func() { operation_setting.SelfUseModeEnabled = oldSelfUse })
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "gpt-5.1-codex-max",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 	}
 	priceData, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.NoError(t, err)
@@ -671,7 +676,6 @@ func TestModelPriceHelperDeepSeekThinkingTailsBillAtBase(t *testing.T) {
 
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	ctx.Set("group", "default")
 	for origin, base := range map[string]string{
 		"deepseek-flash-none":           "deepseek-flash",
 		"deepseek-flash-low":            "deepseek-flash",
@@ -682,7 +686,7 @@ func TestModelPriceHelperDeepSeekThinkingTailsBillAtBase(t *testing.T) {
 		"deepseek-v4-pro@thinking:off":  "deepseek-v4-pro",
 	} {
 		info := &relaycommon.RelayInfo{
-			OriginModelName: origin, UserGroup: "default", UsingGroup: "default",
+			OriginModelName:     origin,
 			BillingRequestInput: &billingexpr.RequestInput{Body: []byte(`{}`)},
 		}
 		_, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
@@ -693,7 +697,7 @@ func TestModelPriceHelperDeepSeekThinkingTailsBillAtBase(t *testing.T) {
 		assert.Equal(t, expression, info.TieredBillingSnapshot.ExprString, origin)
 	}
 
-	info := &relaycommon.RelayInfo{OriginModelName: "deepseek-v4-pro-max", UserGroup: "default", UsingGroup: "default"}
+	info := &relaycommon.RelayInfo{OriginModelName: "deepseek-v4-pro-max"}
 	_, err := ModelPriceHelper(ctx, info, 1000, &types.TokenCountMeta{})
 	require.Error(t, err)
 	assert.Equal(t, "deepseek-v4-pro-max", info.GetBillingModelName())
@@ -723,11 +727,8 @@ func TestModelPriceHelperNativeGeminiNoThinkingDoesNotAliasBillingModel(t *testi
 
 	budget := 0
 	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
-	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
 		OriginModelName: "gemini-3-pro",
-		UserGroup:       "default",
-		UsingGroup:      "default",
 		Request: &dto.GeminiChatRequest{
 			GenerationConfig: dto.GeminiChatGenerationConfig{
 				ThinkingConfig: &dto.GeminiThinkingConfig{
@@ -756,9 +757,8 @@ func TestInputPreConsumeMultiplierLegacyAndRequestPrices(t *testing.T) {
 	require.NoError(t, ratio_setting.UpdateModelRatioByJSONString(`{"legacy-input-policy":1.5}`))
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"request-input-policy":0.01}`))
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
-		"billing_setting.billing_mode":    `{"fixed-input-policy":"tiered_expr","image-input-policy":"tiered_expr"}`,
-		"billing_setting.billing_expr":    `{"fixed-input-policy":"tier(\"request\", fixed(0.01))","image-input-policy":"tier(\"image\", p * 3) * image_count"}`,
-		"group_ratio_setting.group_ratio": `{"default":1}`,
+		"billing_setting.billing_mode": `{"fixed-input-policy":"tiered_expr","image-input-policy":"tiered_expr"}`,
+		"billing_setting.billing_expr": `{"fixed-input-policy":"tier(\"request\", fixed(0.01))","image-input-policy":"tier(\"image\", p * 3) * image_count"}`,
 	}))
 	for _, tc := range []struct {
 		model        string
@@ -776,7 +776,7 @@ func TestInputPreConsumeMultiplierLegacyAndRequestPrices(t *testing.T) {
 			operation_setting.GetQuotaSetting().PreConsumeMultiplier = tc.multiplier
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
 			ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-			info := &relaycommon.RelayInfo{OriginModelName: tc.model, UserGroup: "default", UsingGroup: "default", BillingRequestInput: &billingexpr.RequestInput{}}
+			info := &relaycommon.RelayInfo{OriginModelName: tc.model, BillingRequestInput: &billingexpr.RequestInput{}}
 			price, err := ModelPriceHelper(ctx, info, tc.prompt, &types.TokenCountMeta{MaxTokens: 10000})
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, price.QuotaToPreConsume)

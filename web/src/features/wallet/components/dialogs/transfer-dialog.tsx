@@ -56,8 +56,12 @@ export function TransferDialog({
       ? currencyConfig.quotaPerUnit
       : DEFAULT_CURRENCY_CONFIG.quotaPerUnit
   )
-  const minimumAmount = quotaUnitsToDollars(minimumQuota)
-  const maximumAmount = quotaUnitsToDollars(availableQuota)
+  // Show money inputs in cents: round the minimum up so it still meets the
+  // required quota, and the maximum down so it never exceeds the rewards.
+  const minimumAmount =
+    Math.ceil(quotaUnitsToDollars(minimumQuota) * 100) / 100
+  const maximumAmount =
+    Math.floor(quotaUnitsToDollars(availableQuota) * 100) / 100
   const [amount, setAmount] = useState(minimumAmount)
   const transferQuota = parseQuotaFromDollars(amount)
   const canTransfer =

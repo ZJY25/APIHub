@@ -17,11 +17,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
+import { Dialog } from '@/components/dialog'
 import { PasswordInput } from '@/components/password-input'
+import { Button } from '@/components/ui/button'
 import {
   Form,
   FormControl,
@@ -36,8 +39,14 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
-import { parseQuotaFromDollars, quotaUnitsToDollars } from '@/lib/format'
+import {
+  parseQuotaFromDollars,
+  quotaUnitsToEditableAmount,
+} from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
+import { useAuthStore } from '@/stores/auth-store'
+
+import { sendTestEmail } from '../api'
 
 import {
   SettingsControlChildren,
@@ -82,7 +91,9 @@ export function EmailSettingsSection({
       ...defaultValues,
       ...parseResendSender(defaultValues.ResendFrom),
       QuotaRemindThreshold: String(
-        quotaUnitsToDollars(Number(defaultValues.QuotaRemindThreshold) || 0)
+        quotaUnitsToEditableAmount(
+          Number(defaultValues.QuotaRemindThreshold) || 0
+        )
       ),
     }),
     [defaultValues]
@@ -93,16 +104,62 @@ export function EmailSettingsSection({
     defaultValues: initialValues,
   })
 
-  const [provider, smtpSSL, smtpStartTLS, quotaRemindEnabled] = useWatch({
+  const [
+    provider,
+    smtpSSL,
+    smtpStartTLS,
+    quotaRemindEnabled,
+    channelBalanceAlertEnabled,
+  ] = useWatch({
     control: form.control,
     name: [
       'EmailProvider',
       'SMTPSSLEnabled',
       'SMTPStartTLSEnabled',
       'QuotaRemindEnabled',
+      'ChannelBalanceAlertEnabled',
     ],
   })
   const tokensOnly = getCurrencyDisplay().meta.kind === 'tokens'
+  const currentUser = useAuthStore((s) => s.auth.user)
+  const [testEmailOpen, setTestEmailOpen] = useState(false)
+  const [testEmail, setTestEmail] = useState('')
+  const [testEmailType, setTestEmailType] = useState('test')
+  const [sendingTestEmail, setSendingTestEmail] = useState(false)
+
+  const openTestEmailDialog = (type: string) => {
+    setTestEmailType(type)
+    setTestEmail(currentUser?.email ?? '')
+    setTestEmailOpen(true)
+  }
+  const testEmailTitle = t(
+    {
+      quota_alert: 'Send sample quota reminder',
+      channel_alert: 'Send sample channel alert',
+    }[testEmailType] ?? 'Send test email'
+  )
+
+  const handleSendTestEmail = async () => {
+    const recipient = testEmail.trim()
+    if (!recipient) {
+      toast.error(t('Enter a recipient email address'))
+      return
+    }
+    setSendingTestEmail(true)
+    try {
+      const response = await sendTestEmail(recipient, testEmailType)
+      if (!response.success) {
+        handleServerError(response, t('Failed to send test email'))
+        return
+      }
+      toast.success(t('Test email sent successfully'))
+      setTestEmailOpen(false)
+    } catch (error) {
+      handleServerError(error, t('Failed to send test email'))
+    } finally {
+      setSendingTestEmail(false)
+    }
+  }
   const isSaving = form.formState.isSubmitting || updateOption.isPending
   useResetForm(form, isSaving ? undefined : initialValues)
 
@@ -211,6 +268,38 @@ export function EmailSettingsSection({
       updates.push({
         key: 'QuotaRemindThreshold',
         value: String(parseQuotaFromDollars(Number(threshold || 0))),
+      })
+    }
+
+    if (
+      values.QuotaRemindScanEnabled !== defaultValues.QuotaRemindScanEnabled
+    ) {
+      updates.push({
+        key: 'QuotaRemindScanEnabled',
+        value: values.QuotaRemindScanEnabled,
+      })
+    }
+    if (
+      values.ChannelBalanceAlertEnabled !==
+      defaultValues.ChannelBalanceAlertEnabled
+    ) {
+      updates.push({
+        key: 'ChannelBalanceAlertEnabled',
+        value: values.ChannelBalanceAlertEnabled,
+      })
+    }
+    const channelThreshold = values.ChannelBalanceAlertThreshold.trim()
+    if (channelThreshold !== initialValues.ChannelBalanceAlertThreshold) {
+      updates.push({
+        key: 'ChannelBalanceAlertThreshold',
+        value: String(Number(channelThreshold || 0)),
+      })
+    }
+    const scanInterval = values.BalanceAlertScanIntervalHours.trim()
+    if (scanInterval !== initialValues.BalanceAlertScanIntervalHours) {
+      updates.push({
+        key: 'BalanceAlertScanIntervalHours',
+        value: scanInterval,
       })
     }
 
@@ -584,6 +673,85 @@ export function EmailSettingsSection({
             </>
           )}
           <SettingsControlGroup>
+            <div className='flex flex-wrap items-start justify-between gap-3'>
+              <div className='space-y-1'>
+                <Label>{t('Send test email')}</Label>
+                <p className='text-muted-foreground text-sm'>
+                  {t(
+                    'Send a short message through the saved email settings to verify delivery.'
+                  )}
+                </p>
+                {form.formState.isDirty && (
+                  <p className='text-muted-foreground text-xs'>
+                    {t(
+                      'The test uses the saved settings. Save your changes first.'
+                    )}
+                  </p>
+                )}
+              </div>
+              <div className='flex flex-wrap gap-2'>
+                <Button
+                  type='button'
+                  variant='outline'
+                  onClick={() => openTestEmailDialog('test')}
+                >
+                  {t('Send test email')}
+                </Button>
+                <Button
+                  type='button'
+                  variant='outline'
+                  onClick={() => openTestEmailDialog('quota_alert')}
+                >
+                  {t('Send sample quota reminder')}
+                </Button>
+                <Button
+                  type='button'
+                  variant='outline'
+                  onClick={() => openTestEmailDialog('channel_alert')}
+                >
+                  {t('Send sample channel alert')}
+                </Button>
+              </div>
+            </div>
+          </SettingsControlGroup>
+          <Dialog
+            open={testEmailOpen}
+            onOpenChange={setTestEmailOpen}
+            title={testEmailTitle}
+            description={t(
+              'The test uses the saved settings. Save your changes first.'
+            )}
+            footer={
+              <>
+                <Button
+                  variant='outline'
+                  onClick={() => setTestEmailOpen(false)}
+                >
+                  {t('Cancel')}
+                </Button>
+                <Button
+                  onClick={handleSendTestEmail}
+                  disabled={sendingTestEmail}
+                >
+                  {t('Send')}
+                </Button>
+              </>
+            }
+          >
+            <div className='space-y-2'>
+              <Label htmlFor='test-email-recipient'>
+                {t('Recipient email')}
+              </Label>
+              <Input
+                id='test-email-recipient'
+                type='email'
+                autoComplete='off'
+                value={testEmail}
+                onChange={(event) => setTestEmail(event.target.value)}
+              />
+            </div>
+          </Dialog>
+          <SettingsControlGroup>
             <FormField
               control={form.control}
               name='QuotaRemindEnabled'
@@ -635,6 +803,106 @@ export function EmailSettingsSection({
                 />
               </SettingsControlChildren>
             )}
+          </SettingsControlGroup>
+
+          <SettingsControlGroup>
+            <FormField
+              control={form.control}
+              name='QuotaRemindScanEnabled'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Daily balance scan')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'Scan all users once per interval and remind those below their threshold'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </SettingsSwitchItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name='ChannelBalanceAlertEnabled'
+              render={({ field }) => (
+                <SettingsSwitchItem>
+                  <SettingsSwitchContent>
+                    <FormLabel>{t('Channel balance alert')}</FormLabel>
+                    <FormDescription>
+                      {t(
+                        'Notify administrators when a channel balance falls below the threshold'
+                      )}
+                    </FormDescription>
+                  </SettingsSwitchContent>
+                  <FormControl>
+                    <Switch
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                    />
+                  </FormControl>
+                </SettingsSwitchItem>
+              )}
+            />
+            {channelBalanceAlertEnabled && (
+              <SettingsControlChildren className='space-y-1.5 pb-1'>
+                <FormField
+                  control={form.control}
+                  name='ChannelBalanceAlertThreshold'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        {t('Channel balance alert threshold')} (
+                        {getCurrencyLabel()})
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          autoComplete='off'
+                          type='number'
+                          min={0}
+                          step={0.01}
+                          {...field}
+                          onChange={(event) =>
+                            field.onChange(event.target.value)
+                          }
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </SettingsControlChildren>
+            )}
+            <FormField
+              control={form.control}
+              name='BalanceAlertScanIntervalHours'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Alert scan interval (hours)')}</FormLabel>
+                  <FormControl>
+                    <Input
+                      autoComplete='off'
+                      type='number'
+                      min={1}
+                      max={720}
+                      step={1}
+                      {...field}
+                      onChange={(event) => field.onChange(event.target.value)}
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t('How often the balance scans run')}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           </SettingsControlGroup>
         </SettingsForm>
       </Form>

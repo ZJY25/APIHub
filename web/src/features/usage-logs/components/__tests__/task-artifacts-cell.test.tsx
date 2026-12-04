@@ -31,7 +31,6 @@ function taskLog(overrides: Partial<TaskLog> = {}): TaskLog {
     task_id: 'task-public',
     action: 'text_to_image',
     channel_id: 357,
-    group: 'default',
     quota: 25000,
     submit_time: 1,
     status: 'SUCCESS',

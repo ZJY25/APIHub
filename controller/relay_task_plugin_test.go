@@ -488,7 +488,6 @@ func taskSubmissionTestContext() *gin.Context {
 func taskSubmissionRelayInfo(billing relaycommon.BillingSettler) *relaycommon.RelayInfo {
 	return &relaycommon.RelayInfo{
 		UserId:          1,
-		UsingGroup:      "default",
 		OriginModelName: "plugin-model",
 		Billing:         billing,
 		TaskRelayInfo: &relaycommon.TaskRelayInfo{
@@ -609,8 +608,6 @@ export function buildQueryRequest(){throw new Error("completed submissions must 
 			info := taskSubmissionRelayInfo(nil)
 			info.UserId = user.Id
 			info.OriginModelName = "document-model"
-			info.UserGroup = "default"
-			info.UsingGroup = "default"
 			info.IsPlayground = true
 			info.UserSetting.BillingPreference = "wallet_only"
 			info.PublicTaskID = model.GenerateTaskID()

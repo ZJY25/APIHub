@@ -66,7 +66,6 @@ function makeLog(other: LogOtherData, type = 2): UsageLog {
     channel: 1,
     channel_name: '',
     token_id: 1,
-    group: 'default',
     ip: '',
     other: JSON.stringify(other),
     request_id: 'req-1',
@@ -106,9 +105,13 @@ beforeEach(async () => {
     resources: { en },
     interpolation: { escapeValue: false },
   })
-  useSystemConfigStore
-    .getState()
-    .setConfig({ currency: { ...DEFAULT_CURRENCY_CONFIG } })
+  useSystemConfigStore.getState().setConfig({
+    currency: {
+      ...DEFAULT_CURRENCY_CONFIG,
+      quotaDisplayType: 'USD',
+      usdExchangeRate: 1,
+    },
+  })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(['status'], {}, { updatedAt: Date.now() + 60_000 })
   client.setQueryData(
@@ -194,8 +197,8 @@ test.each([
   },
   {
     name: 'zero price fallback',
-    other: { model_price: 0, group_ratio: 1 },
-    expected: 'Group Ratio 1x',
+    other: { model_price: 0 },
+    expected: '—',
   },
   { name: 'missing price fallback', other: {}, expected: '—' },
 ])('$name stays visible without a plugin counter', ({ other, expected }) => {

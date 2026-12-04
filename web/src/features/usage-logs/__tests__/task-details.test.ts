@@ -29,7 +29,6 @@ const task: TaskLog = {
   task_id: 'task_public',
   action: 'GENERATE',
   channel_id: 3,
-  group: 'default',
   quota: 100,
   submit_time: 1,
   status: 'SUCCESS',

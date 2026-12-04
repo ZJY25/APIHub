@@ -139,6 +139,10 @@ type ChannelOtherSettings struct {
 	// rejection. Empty follows the default allow policy. Accepted values:
 	// "", "allow", "safe", "strict".
 	ToolLossPolicy string `json:"tool_loss_policy,omitempty"`
+	// ModelPrices is an optional JSON snapshot of this channel's upstream prices.
+	// It is reference data for administrators only and never participates in
+	// billing or routing.
+	ModelPrices string `json:"model_prices,omitempty"`
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {

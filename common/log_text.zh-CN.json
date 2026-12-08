@@ -137,6 +137,7 @@
   "No update needed for task %s": "任务 %s 没有变化，跳过更新",
   "OpenRouter parse failed from %s: %s": "解析 %s 返回的 OpenRouter 数据失败: %s",
   "PasskeyLogin: userHandle parse error for credential, length: %d": "PasskeyLogin: 凭证的 userHandle 无法解析为用户 ID，长度: %d",
+  "Please set SESSION_SECRET or CRYPTO_SECRET to a persistent random string; stored keys cannot be encrypted with a per-process key.": "请将 SESSION_SECRET 或 CRYPTO_SECRET 设置为持久化的随机字符串；否则渠道与令牌密钥会用每次启动都变化的进程内密钥加密，重启后无法解密。",
   "Please set SESSION_SECRET to a random string.": "请将 SESSION_SECRET 设置为随机字符串。",
   "REDIS_CONN_STRING not set, Redis is not enabled": "未设置 REDIS_CONN_STRING，Redis 未启用",
   "Redis connected to %s": "Redis 已连接到 %s",

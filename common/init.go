@@ -50,20 +50,25 @@ func InitEnv() {
 	DefaultLanguage = os.Getenv("DEFAULT_LANGUAGE")
 	SetLogLanguage(DefaultLanguage)
 
-	if os.Getenv("SESSION_SECRET") != "" {
-		ss := os.Getenv("SESSION_SECRET")
-		if ss == "random_string" {
-			log.Println(LogText("WARNING: SESSION_SECRET is set to the default value 'random_string', please change it to a random string."))
-			log.Fatal(LogText("Please set SESSION_SECRET to a random string."))
-		} else {
-			SessionSecret = ss
-		}
+	sessionSecret := os.Getenv("SESSION_SECRET")
+	cryptoSecret := os.Getenv("CRYPTO_SECRET")
+	if sessionSecret == "random_string" || cryptoSecret == "random_string" {
+		log.Println(LogText("WARNING: SESSION_SECRET is set to the default value 'random_string', please change it to a random string."))
+		log.Fatal(LogText("Please set SESSION_SECRET to a random string."))
 	}
-	if os.Getenv("CRYPTO_SECRET") != "" {
-		CryptoSecret = os.Getenv("CRYPTO_SECRET")
-	} else {
-		CryptoSecret = SessionSecret
+	if sessionSecret != "" {
+		SessionSecret = sessionSecret
 	}
+	if cryptoSecret == "" {
+		cryptoSecret = sessionSecret
+	}
+	// The process-wide fallback is a random UUID regenerated on every start.
+	// Encrypting stored channel and token keys with it makes them unreadable
+	// after a restart, so an explicit persistent secret is required.
+	if cryptoSecret == "" || strings.HasPrefix(cryptoSecret, "CHANGE_ME") {
+		log.Fatal(LogText("Please set SESSION_SECRET or CRYPTO_SECRET to a persistent random string; stored keys cannot be encrypted with a per-process key."))
+	}
+	CryptoSecret = cryptoSecret
 	if err := InitSessionCookieSettings(); err != nil {
 		log.Fatal(err)
 	}
